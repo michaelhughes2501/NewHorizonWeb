@@ -12,6 +12,10 @@ values in `eas.json` (or as EAS environment variables):
 - `EXPO_PUBLIC_WEB_URL`: the live website, for example `https://new-horizon-web.vercel.app`
 - `EXPO_PUBLIC_NEON_AUTH_URL`: the Neon Auth URL for New_Horizons (same as the website's `VITE_NEON_AUTH_URL`)
 
+`eas.json` already has the production Neon Auth URL (it is public, like the
+website's). `EXPO_PUBLIC_WEB_URL` is left empty until the website's live address
+is settled.
+
 Neon Auth must allow `https://localhost` as an origin (it does by default:
 "Allow localhost" in Neon Console > Auth > Configuration). The app sends that
 origin because a phone app has none of its own.
