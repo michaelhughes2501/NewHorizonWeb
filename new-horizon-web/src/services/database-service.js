@@ -151,6 +151,16 @@ export const ProfileService = {
   // signed-in member's own profile.
   updateProfile: (_userId, updates) => api('/me', { method: 'PATCH', body: updates }),
 
+  // Deletes the signed-in member's account and everything they posted.
+  async deleteAccount() {
+    await api('/me', { method: 'DELETE', body: { confirm: 'DELETE' } })
+    try {
+      await auth.signOut()
+    } catch {
+      // The sign-in is already gone on the server.
+    }
+  },
+
   async uploadAvatar(_userId, file) {
     const { avatar_url } = await api('/me/avatar', {
       method: 'POST',
