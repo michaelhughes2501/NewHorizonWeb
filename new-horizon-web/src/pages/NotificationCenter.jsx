@@ -6,6 +6,7 @@ import {
   NotificationService,
   ProfileService,
 } from "../services/database-service.js";
+import { DEMO_MODE } from "../lib/demoMode.js";
 
 const T = {
   gold: "#B8975A",
@@ -26,12 +27,6 @@ const T = {
   warn: "#7A6530",
   warnL: "#FDF6E8",
 };
-
-// Sample alerts appear only in a demo build (dev, or VITE_DEMO_MODE=true)
-// with no backend configured. Live members never see them.
-const DEMO_MODE =
-  !BACKEND_READY &&
-  (import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === "true");
 
 const MOCK_NOTIFS = [
   {

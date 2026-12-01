@@ -10,6 +10,7 @@ import {
   NotificationService,
   ProfileService,
 } from "./services/database-service.js";
+import { DEMO_MODE } from "./lib/demoMode.js";
 
 // Fonts load from index.html (with preconnect) so the browser finds them
 // before this bundle has downloaded.
@@ -18,9 +19,6 @@ import {
 // Sample people, jobs and posts exist only for local development or an
 // explicit preview build (VITE_DEMO_MODE=true) with no backend configured.
 // A live site never falls back to them.
-const DEMO_MODE =
-  !BACKEND_READY &&
-  (import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === "true");
 
 const EMPTY_MOCK = {
   USERS_DB: {},
@@ -1347,7 +1345,7 @@ function Dashboard({
       label: demoMode ? "Messages" : "Conversations",
       val: demoMode ? user?.messageCount || 47 : live(counts?.conversations),
       icon: "✉",
-      trend: `${unread || 0} unread`,
+      trend: `${unread ?? "—"} unread`,
       color: T.rose,
     },
   ].filter(Boolean);
@@ -4493,7 +4491,8 @@ export default function App() {
   const [community, setCommunity] = useState(EMPTY_ARRAY);
   const [jobs, setJobs] = useState(EMPTY_ARRAY);
   const [posts, setPosts] = useState(EMPTY_ARRAY);
-  const [unreadMessages, setUnreadMessages] = useState(0);
+  // null = not loaded yet (or failed): shown as "—", never as a made-up 0.
+  const [unreadMessages, setUnreadMessages] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   // Live activity counts derived from the API; null = not loaded (shown as —).
   const [counts, setCounts] = useState(null);
@@ -4506,7 +4505,9 @@ export default function App() {
   const [stateFor, setStateFor] = useState(userId);
   if (stateFor !== userId) {
     setStateFor(userId);
-    setUnreadMessages(0);
+    setUnreadMessages(null);
+    // Jobs carry this member's saved flags; never show another member's.
+    setJobs(EMPTY_ARRAY);
     setUnreadNotifications(0);
     setCounts(null);
     setLoadFailed(false);
@@ -4615,22 +4616,21 @@ export default function App() {
       setUnreadMessages(count || 0),
     );
 
-    // Saved flags come from saved-jobs. If that request fails, keep the
-    // flags members already see rather than marking every job unsaved.
-    const savedPromise = JobService.getSavedJobs(userId).then(
-      (rows) =>
-        new Set((rows || []).map((row) => row?.job?.id).filter(Boolean)),
-      failed("saved jobs"),
-    );
-    settle(JobService.listJobs({}), "jobs", async (data) => {
-      const savedIds = await savedPromise;
-      if (cancelled) return;
+    // Jobs show as soon as they arrive, keeping this member's current saved
+    // flags (job state is cleared when the member changes). Saved flags are
+    // then reconciled when /saved-jobs answers; if it fails, they are kept.
+    let savedIds = null;
+    const applySaved = (list) =>
+      savedIds ? list.map((j) => ({ ...j, saved: savedIds.has(j.id) })) : list;
+    settle(JobService.listJobs({}), "jobs", (data) =>
       setJobs((prev) => {
         const prevSaved = new Set(prev.filter((j) => j.saved).map((j) => j.id));
-        return (data || []).map((job) =>
-          normalizeJob(job, savedIds || prevSaved),
-        );
-      });
+        return applySaved((data || []).map((job) => normalizeJob(job, prevSaved)));
+      }),
+    );
+    settle(JobService.getSavedJobs(userId), "saved jobs", (rows) => {
+      savedIds = new Set((rows || []).map((row) => row?.job?.id).filter(Boolean));
+      setJobs((prev) => applySaved(prev));
     });
 
     // Activity counts from existing routes: mutual likes are connections.
@@ -4706,7 +4706,7 @@ export default function App() {
     setUser(null);
     setPage("Dashboard");
     setChatUser(null);
-    setUnreadMessages(0);
+    setUnreadMessages(null);
     setUnreadNotifications(0);
   };
 
