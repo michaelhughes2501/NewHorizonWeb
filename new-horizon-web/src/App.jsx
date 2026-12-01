@@ -1365,7 +1365,7 @@ function Dashboard({
     {
       label: "Apply to Jobs",
       desc: jobs.length
-        ? `${jobs.length} felony-friendly listing${jobs.length === 1 ? "" : "s"} open`
+        ? `${jobs.length} listing${jobs.length === 1 ? "" : "s"} open`
         : "Browse felony-friendly employers",
       icon: "💼",
       page: "Jobs",
@@ -2061,6 +2061,13 @@ function MessagesPage({
     if (backendReady && user?.id && activePeer?.id) {
       try {
         await MessageService.sendMessage(user.id, activePeer.id, draft);
+        // The thread now exists: keep this person in the sidebar (at the
+        // top, with the new preview) after the member switches chats.
+        const peer = activePeer;
+        setThreads((prev) => [
+          { ...peer, preview: draft, previewTime: "now" },
+          ...(prev || []).filter((t) => t.id !== peer.id),
+        ]);
         refreshUnread?.();
         return;
       } catch {
