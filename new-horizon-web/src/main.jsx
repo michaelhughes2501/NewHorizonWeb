@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/react";
 import "./index.css";
 import App from "./App.jsx";
 import NotFound from "./pages/NotFound.jsx";
+import { PrivacyPolicy, DeleteAccount } from "./pages/Legal.jsx";
 import { AuthService } from "./services/database-service.js";
 
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
@@ -23,6 +24,8 @@ function ProjectRouter() {
           <Route path="/integrations" element={<Integrations />} />
           <Route path="/integrations/callback" element={<IntegrationsCallback />} />
           <Route path="/app" element={<Navigate to="/" replace />} />
+          <Route path="/privacy" element={<PrivacyPolicy />} />
+          <Route path="/delete-account" element={<DeleteAccount />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
