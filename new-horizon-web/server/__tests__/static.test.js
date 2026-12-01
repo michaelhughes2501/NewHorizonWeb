@@ -24,6 +24,16 @@ test('app routes get the app shell, never cached', async () => {
   assert.match(root.body, /id="root"/)
   assert.equal(root.headers.get('cache-control'), 'no-cache')
   assert.equal(deep.status, 200)
+  assert.match(deep.body, /id="root"/)
+  assert.equal(deep.headers.get('cache-control'), 'no-cache')
+})
+
+test('a direct request for index.html is not cached either', async () => {
+  const app = await startApp({ distDir: dist })
+  const r = await app.call('/index.html', { token: null })
+  await app.close()
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('cache-control'), 'no-cache')
 })
 
 test('fingerprinted assets are cached for a year', async () => {

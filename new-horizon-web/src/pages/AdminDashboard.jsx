@@ -12,7 +12,7 @@ import { BACKEND_READY } from "../services/database-service.js";
 const T = {
   gold: "#B8975A",
   goldL: "#D4B07A",
-  goldDeep: "#8A6A2F", // gold for text on light backgrounds (WCAG AA)
+  goldDeep: "#7D5F28", // gold for text on light backgrounds (WCAG AA)
   charcoal: "#1C1C1E",
   slate: "#4A4A52",
   mist: "#E8E4DC",

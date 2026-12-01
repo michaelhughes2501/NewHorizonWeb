@@ -38,7 +38,17 @@ export function createApp({ db, verifyToken, hub, storage, distDir, fetchImpl, e
       '/assets',
       express.static(join(distDir, 'assets'), { maxAge: '1y', immutable: true, fallthrough: false }),
     )
-    app.use(express.static(distDir, { index: false, maxAge: '1h' }))
+    app.use(
+      express.static(distDir, {
+        index: false,
+        maxAge: '1h',
+        // The app shell names the current asset files, so it must never be
+        // served stale, even when requested directly as /index.html.
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache')
+        },
+      }),
+    )
     // Vercel-only scripts (Web Analytics) do not exist on other hosts. Answer
     // 404 rather than index.html, which the browser would run as a script.
     app.all('/_vercel/{*splat}', (_req, res) => res.status(404).end())

@@ -1,6 +1,7 @@
 // Sample data for demo mode only (development, or VITE_DEMO_MODE=true with
 // no backend configured). App.jsx loads this file with a dynamic import, so
-// it never ships in the main bundle and live members never see it.
+// it never ships in the main bundle and live members never see it. Every
+// person and employer here is fictional; do not name real companies.
 
 export const USERS_DB = {
   "demo@newhorizon.com": {
@@ -94,7 +95,7 @@ export const JOBS = [
   {
     id: "j1",
     title: "Warehouse Associate",
-    company: "Amazon Logistics",
+    company: "Trinity Fulfillment Co.",
     logo: "📦",
     location: "Dallas, TX",
     state: "TX",

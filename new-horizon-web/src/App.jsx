@@ -44,9 +44,9 @@ const T = {
   gold: "#B8975A",
   goldL: "#D4B07A",
   // Deeper gold for text, buttons and focus rings on light backgrounds:
-  // 4.7:1 on ivory and 5.0:1 under white text (WCAG AA). Keep gold/goldL
+  // 5.2:1 on cream, 5.6:1 on ivory, 5.9:1 under white text (WCAG AA). Keep gold/goldL
   // for decoration and for gold on the dark panels.
-  goldDeep: "#8A6A2F",
+  goldDeep: "#7D5F28",
   charcoal: "#1C1C1E",
   slate: "#4A4A52",
   mist: "#E8E4DC",
@@ -1261,7 +1261,55 @@ function SideNav({ page, setPage, user, notifsCount, messagesCount }) {
 }
 
 // ─── DASHBOARD ────────────────────────────────────────────────────────────────
-function Dashboard({ user, setPage, unread, demoMode }) {
+// Sample feed for demo mode only.
+const DEMO_ACTIVITY = [
+  {
+    avatar: "KM",
+    name: "Keisha M.",
+    action: "posted a new legal guide",
+    time: "2m ago",
+    color: "#6B4A8A",
+  },
+  {
+    avatar: "DW",
+    name: "Devon W.",
+    action: "is now connected with 3 people",
+    time: "14m ago",
+    color: "#2C6FAC",
+  },
+  {
+    avatar: "AR",
+    name: "Alicia R.",
+    action: "shared a job at Fresh Start Kitchens",
+    time: "1h ago",
+    color: "#3D7A5F",
+  },
+  {
+    avatar: "TB",
+    name: "Tyrone B.",
+    action: "published a new blog post",
+    time: "3h ago",
+    color: "#B8975A",
+  },
+  {
+    avatar: "SC",
+    name: "Sandra C.",
+    action: "found housing through our Resources page",
+    time: "5h ago",
+    color: "#8B4A5A",
+  },
+];
+
+// Share of the five profile fields a member has filled in, as a percentage.
+function profileCompletion(p = {}) {
+  const filled = [p.name, p.age, p.state, p.bio, p.interests?.length].filter(
+    Boolean,
+  ).length;
+  return Math.round((filled / 5) * 100);
+}
+
+function Dashboard({ user, setPage, unread, demoMode, jobs = EMPTY_ARRAY, posts = EMPTY_ARRAY }) {
+  const completion = profileCompletion(user);
   // Live members see only their real numbers. The sample trends and the
   // profile-view count have no data source yet, so they appear in demo only.
   const stats = [
@@ -1297,14 +1345,19 @@ function Dashboard({ user, setPage, unread, demoMode }) {
   const quickLinks = [
     {
       label: "Complete Profile",
-      desc: "80% done — finish for more matches",
+      desc:
+        completion >= 100
+          ? "Your profile is complete"
+          : `${completion}% done — finish for more matches`,
       icon: "◯",
       page: "Profile",
-      urgent: true,
+      urgent: completion < 100,
     },
     {
       label: "Apply to Jobs",
-      desc: "6 new listings match your profile",
+      desc: jobs.length
+        ? `${jobs.length} felony-friendly listing${jobs.length === 1 ? "" : "s"} open`
+        : "Browse felony-friendly employers",
       icon: "💼",
       page: "Jobs",
     },
@@ -1542,43 +1595,16 @@ function Dashboard({ user, setPage, unread, demoMode }) {
               overflow: "hidden",
             }}
           >
-            {[
-              {
-                avatar: "KM",
-                name: "Keisha M.",
-                action: "posted a new legal guide",
-                time: "2m ago",
-                color: "#6B4A8A",
-              },
-              {
-                avatar: "DW",
-                name: "Devon W.",
-                action: "is now connected with 3 people",
-                time: "14m ago",
-                color: "#2C6FAC",
-              },
-              {
-                avatar: "AR",
-                name: "Alicia R.",
-                action: "shared a job at Fresh Start Kitchens",
-                time: "1h ago",
-                color: "#3D7A5F",
-              },
-              {
-                avatar: "TB",
-                name: "Tyrone B.",
-                action: "published a new blog post",
-                time: "3h ago",
-                color: "#B8975A",
-              },
-              {
-                avatar: "SC",
-                name: "Sandra C.",
-                action: "found housing through our Resources page",
-                time: "5h ago",
-                color: "#8B4A5A",
-              },
-            ].map((a, i) => (
+            {(demoMode
+              ? DEMO_ACTIVITY
+              : posts.slice(0, 5).map((post) => ({
+                  avatar: post.authorAvatar,
+                  name: post.author,
+                  action: `published "${post.title}"`,
+                  time: post.date,
+                  color: T.goldDeep,
+                }))
+            ).map((a, i, list) => (
               <div
                 key={i}
                 style={{
@@ -1586,7 +1612,8 @@ function Dashboard({ user, setPage, unread, demoMode }) {
                   alignItems: "center",
                   gap: 12,
                   padding: "12px 16px",
-                  borderBottom: i < 4 ? `1px solid ${T.mist}` : "none",
+                  borderBottom:
+                    i < list.length - 1 ? `1px solid ${T.mist}` : "none",
                 }}
               >
                 <Avatar initials={a.avatar} size={32} color={a.color} />
@@ -1604,6 +1631,12 @@ function Dashboard({ user, setPage, unread, demoMode }) {
                 </span>
               </div>
             ))}
+            {!demoMode && posts.length === 0 && (
+              <div style={{ padding: "18px 16px", fontSize: 13, color: T.slate }}>
+                No community activity yet. New stories and guides will show up
+                here.
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1774,22 +1807,6 @@ function ConnectPage({ setPage, setChatUser, community, user, backendReady }) {
         </select>
       </div>
 
-      {backendReady && (
-        <div
-          style={{
-            marginBottom: 18,
-            padding: "10px 14px",
-            background: T.infoL,
-            border: `1px solid ${T.info}25`,
-            color: T.info,
-            borderRadius: 10,
-            fontSize: 13,
-          }}
-        >
-          Community profiles are loading from the database.
-        </div>
-      )}
-
       <div
         style={{
           display: "grid",
@@ -1942,8 +1959,46 @@ function MessagesPage({
   const [sendError, setSendError] = useState(null);
   const [showPeerProfile, setShowPeerProfile] = useState(false);
   const messagesEnd = useRef(null);
-  const conversationList = useMemo(() => community.slice(0, 8), [community]);
-  const activePeer = chatUser || conversationList[0] || community[0];
+  // Live: only people the member actually has a thread with (plus whoever
+  // they just chose to message). Demo: the sample community.
+  const [threads, setThreads] = useState(null);
+  useEffect(() => {
+    if (!backendReady || !user?.id) return;
+    let cancelled = false;
+    MessageService.listConversations()
+      .then((rows) => {
+        if (cancelled) return;
+        const byId = new Map(community.map((m) => [m.id, m]));
+        setThreads(
+          (rows || [])
+            .filter((r) => r?.partner?.id)
+            .map((r) => ({
+              ...normalizeCommunityMember({
+                id: r.partner.id,
+                name: r.partner.name,
+                avatar: r.partner.avatar,
+              }),
+              ...byId.get(r.partner.id),
+              preview: r.content || "",
+              previewTime: r.created_at ? formatRelative(r.created_at) : "",
+            })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setThreads([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendReady, user?.id, community]);
+  const conversationList = useMemo(() => {
+    if (!backendReady) return community.slice(0, 8);
+    const list = threads || EMPTY_ARRAY;
+    if (chatUser && !list.some((t) => t.id === chatUser.id))
+      return [chatUser, ...list];
+    return list;
+  }, [backendReady, community, threads, chatUser]);
+  const activePeer = chatUser || conversationList[0];
   const msgs = conversations[activePeer?.id] || EMPTY_ARRAY;
 
   useEffect(() => {
@@ -2032,6 +2087,8 @@ function MessagesPage({
       }));
     }, 1500);
   };
+
+  if (!activePeer && backendReady && threads === null) return <Spinner />;
 
   if (!activePeer) {
     return (
@@ -2154,7 +2211,9 @@ function MessagesPage({
                     {u.name.split(" ")[0]}
                   </span>
                   <span style={{ fontSize: 11, color: T.slate }}>
-                    {(conversations[u.id] || []).slice(-1)[0]?.time || ""}
+                    {(conversations[u.id] || []).slice(-1)[0]?.time ||
+                      u.previewTime ||
+                      ""}
                   </span>
                 </div>
                 <div
@@ -2167,6 +2226,7 @@ function MessagesPage({
                   }}
                 >
                   {(conversations[u.id] || []).slice(-1)[0]?.text ||
+                    u.preview ||
                     "Start a conversation"}
                 </div>
               </div>
