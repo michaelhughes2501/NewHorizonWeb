@@ -1,11 +1,11 @@
 # NewHorizonWeb: builds the React app and runs the Express server, which
 # serves the app and its /api routes (Neon Postgres + Neon Auth).
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -13,12 +13,15 @@ COPY . .
 ARG VITE_NEON_AUTH_URL
 ARG VITE_ADMIN_EMAILS
 ARG VITE_GOOGLE_OAUTH_CLIENT_ID
+# Preview builds only: sample data when VITE_NEON_AUTH_URL is empty.
+ARG VITE_DEMO_MODE
 ENV VITE_NEON_AUTH_URL=$VITE_NEON_AUTH_URL \
     VITE_ADMIN_EMAILS=$VITE_ADMIN_EMAILS \
-    VITE_GOOGLE_OAUTH_CLIENT_ID=$VITE_GOOGLE_OAUTH_CLIENT_ID
+    VITE_GOOGLE_OAUTH_CLIENT_ID=$VITE_GOOGLE_OAUTH_CLIENT_ID \
+    VITE_DEMO_MODE=$VITE_DEMO_MODE
 RUN npm run build && npm prune --omit=dev
 
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
 COPY --from=builder /app/node_modules ./node_modules

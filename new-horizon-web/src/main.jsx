@@ -8,6 +8,10 @@ import NotFound from "./pages/NotFound.jsx";
 import { PrivacyPolicy, DeleteAccount } from "./pages/Legal.jsx";
 import { AuthService } from "./services/database-service.js";
 
+// Vercel sets VITE_VERCEL_ENV on its builds. Elsewhere (npm start, Docker)
+// /_vercel/insights does not exist, so the tracker would only log an error.
+const ON_VERCEL = Boolean(import.meta.env.VITE_VERCEL_ENV);
+
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
 const NotificationCenter = lazy(() => import("./pages/NotificationCenter.jsx"));
 const Integrations = lazy(() => import("./pages/Integrations.jsx"));
@@ -29,7 +33,7 @@ function ProjectRouter() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
-      <Analytics />
+      {ON_VERCEL && <Analytics />}
     </BrowserRouter>
   );
 }

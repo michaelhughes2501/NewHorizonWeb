@@ -10,15 +10,30 @@ import {
   NotificationService,
   ProfileService,
 } from "./services/database-service.js";
+import { DEMO_MODE } from "./lib/demoMode.js";
 
-if (!document.getElementById("nh-fonts")) {
-  const fontLink = document.createElement("link");
-  fontLink.id = "nh-fonts";
-  fontLink.rel = "stylesheet";
-  fontLink.href =
-    "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&display=swap";
-  document.head.appendChild(fontLink);
-}
+// Fonts load from index.html (with preconnect) so the browser finds them
+// before this bundle has downloaded.
+
+// ─── DEMO MODE ────────────────────────────────────────────────────────────────
+// Sample people, jobs and posts exist only for local development or an
+// explicit preview build (VITE_DEMO_MODE=true) with no backend configured.
+// A live site never falls back to them.
+
+const EMPTY_MOCK = {
+  USERS_DB: {},
+  COMMUNITY: [],
+  JOBS: [],
+  BLOG_POSTS: [],
+  DEMO_MESSAGES: {},
+};
+let mock = EMPTY_MOCK;
+const EMPTY_ARRAY = [];
+const loadMockData = async () => {
+  if (!DEMO_MODE) return EMPTY_MOCK;
+  if (mock === EMPTY_MOCK) mock = await import("./data/mockData.js");
+  return mock;
+};
 
 // ─── DESIGN TOKENS ────────────────────────────────────────────────────────────
 const T = {
@@ -26,6 +41,10 @@ const T = {
   ivory: "#FAF8F4",
   gold: "#B8975A",
   goldL: "#D4B07A",
+  // Deeper gold for text, buttons and focus rings on light backgrounds:
+  // 5.2:1 on cream, 5.6:1 on ivory, 5.9:1 under white text (WCAG AA). Keep gold/goldL
+  // for decoration and for gold on the dark panels.
+  goldDeep: "#7D5F28",
   charcoal: "#1C1C1E",
   slate: "#4A4A52",
   mist: "#E8E4DC",
@@ -47,10 +66,12 @@ body{font-family:'DM Sans',sans-serif;background:${T.ivory};color:${T.charcoal};
 ::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:${T.gold}66;border-radius:4px}::-webkit-scrollbar-thumb:hover{background:${T.gold}}
 ::selection{background:${T.gold}33;color:${T.charcoal}}
 input,textarea,select{font-family:'DM Sans',sans-serif;outline:none;border:1px solid ${T.mist};background:white;color:${T.charcoal};padding:11px 14px;border-radius:10px;font-size:14px;transition:border-color .2s,box-shadow .2s;width:100%}
-input:focus,textarea:focus,select:focus{border-color:${T.gold};box-shadow:0 0 0 3px ${T.gold}26}
+input:focus,textarea:focus,select:focus{border-color:${T.goldDeep};box-shadow:0 0 0 3px ${T.gold}40}
 input::placeholder,textarea::placeholder{color:${T.slate}99}
-button{font-family:'DM Sans',sans-serif;cursor:pointer;border:none;transition:all .18s}
-button:focus-visible,a:focus-visible{outline:2px solid ${T.gold};outline-offset:2px}
+button{font-family:'DM Sans',sans-serif;cursor:pointer;border:none;transition:transform .18s cubic-bezier(.16,1,.3,1),background-color .18s,color .18s,border-color .18s,box-shadow .18s,opacity .18s,filter .18s}
+button:focus-visible,a:focus-visible{outline:2px solid ${T.goldDeep};outline-offset:2px}
+.nh-skip{position:fixed;left:12px;top:-60px;z-index:1000;background:${T.charcoal};color:white;padding:10px 16px;border-radius:8px;font-size:14px;transition:top .18s}
+.nh-skip:focus{top:12px}
 a{text-decoration:none;color:inherit}
 @keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
@@ -66,7 +87,7 @@ a{text-decoration:none;color:inherit}
 .slide-in{animation:slideIn .35s ease both}
 .hover-lift{transition:transform .25s cubic-bezier(.16,1,.3,1),box-shadow .25s cubic-bezier(.16,1,.3,1)}
 .hover-lift:hover{transform:translateY(-4px);box-shadow:0 18px 40px -12px ${T.charcoal}26}
-.hover-gold:hover{color:${T.gold}!important}
+.hover-gold:hover{color:${T.goldDeep}!important}
 .nh-btn:not(:disabled):hover{transform:translateY(-2px);filter:brightness(1.04)}
 .nh-btn:not(:disabled):active{transform:translateY(0)}
 .gold-text{background:linear-gradient(120deg,${T.gold},${T.goldL});-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
@@ -90,209 +111,7 @@ if (!document.getElementById("nh-styles")) {
 }
 
 
-// ─── MOCK DATABASE ────────────────────────────────────────────────────────────
-const USERS_DB = {
-  "demo@newhorizon.com": {
-    id: "u1",
-    password: "demo123",
-    name: "Marcus Johnson",
-    avatar: "MJ",
-    age: 34,
-    state: "TX",
-    bio: "Construction worker and father of 2. Looking for genuine connections and support on this journey.",
-    offense: "Non-violent",
-    releaseYear: 2022,
-    interests: ["Cooking", "Sports", "Music", "Faith"],
-    verified: true,
-    joined: "Jan 2024",
-    connections: 12,
-    messageCount: 47,
-    jobApps: 3,
-  },
-};
 
-const COMMUNITY = [
-  {
-    id: "u2",
-    name: "Alicia Rivera",
-    avatar: "AR",
-    age: 29,
-    state: "GA",
-    bio: "Certified nursing assistant. Believe in second chances and new beginnings.",
-    offense: "Drug offense",
-    releaseYear: 2023,
-    interests: ["Wellness", "Reading", "Travel"],
-    online: true,
-    lastSeen: "now",
-  },
-  {
-    id: "u3",
-    name: "Devon Washington",
-    avatar: "DW",
-    age: 42,
-    state: "FL",
-    bio: "Electrician. Mentor in my community. Faith drives everything I do.",
-    offense: "Non-violent",
-    releaseYear: 2021,
-    interests: ["Faith", "Mentoring", "DIY"],
-    online: false,
-    lastSeen: "2h ago",
-  },
-  {
-    id: "u4",
-    name: "Keisha Monroe",
-    avatar: "KM",
-    age: 31,
-    state: "NY",
-    bio: "Paralegal student. Turning experience into advocacy for others.",
-    offense: "Financial",
-    releaseYear: 2022,
-    interests: ["Law", "Advocacy", "Art"],
-    online: true,
-    lastSeen: "now",
-  },
-  {
-    id: "u5",
-    name: "Tyrone Bell",
-    avatar: "TB",
-    age: 38,
-    state: "IL",
-    bio: "Chef and small business owner. Cooking saved my life.",
-    offense: "Non-violent",
-    releaseYear: 2020,
-    interests: ["Cooking", "Business", "Family"],
-    online: false,
-    lastSeen: "1d ago",
-  },
-  {
-    id: "u6",
-    name: "Sandra Cruz",
-    avatar: "SC",
-    age: 33,
-    state: "CA",
-    bio: "Recovery advocate and motivational speaker.",
-    offense: "Drug offense",
-    releaseYear: 2021,
-    interests: ["Advocacy", "Fitness", "Music"],
-    online: true,
-    lastSeen: "now",
-  },
-];
-
-const JOBS = [
-  {
-    id: "j1",
-    title: "Warehouse Associate",
-    company: "Amazon Logistics",
-    logo: "📦",
-    location: "Dallas, TX",
-    state: "TX",
-    type: "Full-time",
-    wage: "$18–$21/hr",
-    felonyFriendly: true,
-    banTheBox: true,
-    posted: "2d ago",
-    desc: "Receive, store, and ship products. No background disqualification for non-violent offenses.",
-    tags: ["Physical", "Team", "Benefits"],
-    saved: false,
-  },
-  {
-    id: "j2",
-    title: "Electrician Apprentice",
-    company: "City Electric Co.",
-    logo: "⚡",
-    location: "Orlando, FL",
-    state: "FL",
-    type: "Full-time",
-    wage: "$22–$26/hr",
-    felonyFriendly: true,
-    banTheBox: false,
-    posted: "1d ago",
-    desc: "Learn the trade under licensed electricians. Union job with full benefits.",
-    tags: ["Trade", "Union", "Growth"],
-    saved: false,
-  },
-  {
-    id: "j3",
-    title: "Culinary Assistant",
-    company: "Fresh Start Kitchens",
-    logo: "🍳",
-    location: "Atlanta, GA",
-    state: "GA",
-    type: "Part-time",
-    wage: "$15–$17/hr",
-    felonyFriendly: true,
-    banTheBox: true,
-    posted: "3d ago",
-    desc: "Founded by formerly incarcerated chefs. All backgrounds welcome.",
-    tags: ["Nonprofit", "Flexible", "Community"],
-    saved: true,
-  },
-  {
-    id: "j4",
-    title: "CDL-A Truck Driver",
-    company: "Horizon Transport",
-    logo: "🚛",
-    location: "Houston, TX",
-    state: "TX",
-    type: "Full-time",
-    wage: "$28–$34/hr",
-    felonyFriendly: true,
-    banTheBox: true,
-    posted: "5h ago",
-    desc: "Home weekly. We sponsor CDL licensing for qualified candidates.",
-    tags: ["License", "Travel", "Benefits"],
-    saved: false,
-  },
-  {
-    id: "j5",
-    title: "Construction Laborer",
-    company: "BuildRight LLC",
-    logo: "🏗️",
-    location: "New York, NY",
-    state: "NY",
-    type: "Full-time",
-    wage: "$20–$24/hr",
-    felonyFriendly: true,
-    banTheBox: false,
-    posted: "1w ago",
-    desc: "Site work, demolition, and general labor. OSHA training provided.",
-    tags: ["Physical", "Outdoor", "Training"],
-    saved: false,
-  },
-  {
-    id: "j6",
-    title: "Data Entry / Admin",
-    company: "RemoteWork Inc.",
-    logo: "💻",
-    location: "Remote",
-    state: "Remote",
-    type: "Part-time",
-    wage: "$14–$16/hr",
-    felonyFriendly: true,
-    banTheBox: true,
-    posted: "2d ago",
-    desc: "Flexible hours, fully remote. Laptop provided. Perfect for parole restrictions.",
-    tags: ["Remote", "Flexible", "WFH"],
-    saved: false,
-  },
-  {
-    id: "j7",
-    title: "Peer Support Specialist",
-    company: "Hope Reentry Center",
-    logo: "🤝",
-    location: "Chicago, IL",
-    state: "IL",
-    type: "Full-time",
-    wage: "$17–$20/hr",
-    felonyFriendly: true,
-    banTheBox: true,
-    posted: "4d ago",
-    desc: "Lived experience required. Help others navigate the system you know.",
-    tags: ["Purpose", "Social Work", "Cert"],
-    saved: false,
-  },
-];
 
 const RESOURCES = {
   parole: [
@@ -466,116 +285,7 @@ const SENTENCING = {
   },
 };
 
-const BLOG_POSTS = [
-  {
-    id: 1,
-    title: "How I Rebuilt My Life After 7 Years Inside",
-    author: "Marcus J.",
-    authorAvatar: "MJ",
-    date: "Apr 2, 2025",
-    category: "Story",
-    readTime: "6 min",
-    likes: 247,
-    comments: 34,
-    img: "✊",
-    excerpt:
-      "Nobody tells you how hard the first 90 days are. The world moved on without you — and now you have to catch up while everyone watches.",
-  },
-  {
-    id: 2,
-    title: "Know Your Rights: Parole Violations Explained",
-    author: "Keisha M.",
-    authorAvatar: "KM",
-    date: "Mar 18, 2025",
-    category: "Legal",
-    readTime: "8 min",
-    likes: 189,
-    comments: 22,
-    img: "⚖️",
-    excerpt:
-      "Understanding what constitutes a true violation — versus what doesn't — can be the difference between freedom and revocation. A paralegal student breaks it down.",
-  },
-  {
-    id: 3,
-    title: "5 Companies That Truly Hire Felons in 2025",
-    author: "Editorial",
-    authorAvatar: "NH",
-    date: "Apr 10, 2025",
-    category: "Jobs",
-    readTime: "5 min",
-    likes: 412,
-    comments: 58,
-    img: "💼",
-    excerpt:
-      "Beyond the checkbox. These companies have cultures of second chances — not just policies — and their employees prove it every day.",
-  },
-  {
-    id: 4,
-    title: "Managing Trauma After Incarceration: What Research Shows",
-    author: "Dr. A. Williams",
-    authorAvatar: "AW",
-    date: "Feb 28, 2025",
-    category: "Mental Health",
-    readTime: "10 min",
-    likes: 321,
-    comments: 41,
-    img: "🧠",
-    excerpt:
-      "Post-Incarceration Syndrome is real. Here's what the science actually says about trauma responses, and what actually helps versus what doesn't.",
-  },
-  {
-    id: 5,
-    title: "Getting Your Record Expunged: A State-by-State Guide",
-    author: "Legal Aid Team",
-    authorAvatar: "LA",
-    date: "Mar 5, 2025",
-    category: "Legal",
-    readTime: "12 min",
-    likes: 534,
-    comments: 67,
-    img: "📜",
-    excerpt:
-      "Expungement can open doors to housing, employment, and more. This guide covers eligibility criteria, timelines, and costs for all 50 states.",
-  },
-  {
-    id: 6,
-    title: "Building a Small Business from a Felony Record",
-    author: "Tyrone B.",
-    authorAvatar: "TB",
-    date: "Jan 15, 2025",
-    category: "Business",
-    readTime: "7 min",
-    likes: 178,
-    comments: 29,
-    img: "🍳",
-    excerpt:
-      "They said no one would hire me. So I hired myself. Here's exactly how I got my restaurant license and first loan with a felony on my record.",
-  },
-];
 
-const DEMO_MESSAGES = {
-  u2: [
-    {
-      from: "them",
-      text: "Hey! I saw you're in Texas too. How long have you been out?",
-      time: "2:14 PM",
-    },
-  ],
-  u3: [
-    {
-      from: "them",
-      text: "Brother, faith is what kept me going. Stay strong.",
-      time: "Yesterday",
-    },
-  ],
-  u4: [
-    {
-      from: "them",
-      text: "Check out this legal resource — might help with your expungement!",
-      time: "Mon",
-    },
-  ],
-};
 
 
 const initialsFromName = (name = "") =>
@@ -744,18 +454,19 @@ const Btn = ({
   full = false,
   disabled = false,
   loading = false,
+  type = "button",
 }) => {
   const styles = {
     primary: {
-      background: `linear-gradient(135deg,${T.gold},${T.goldL})`,
+      background: T.goldDeep,
       color: "white",
       border: "none",
-      boxShadow: `0 8px 20px -8px ${T.gold}99`,
+      boxShadow: `0 8px 20px -8px ${T.goldDeep}99`,
     },
     outline: {
       background: "transparent",
-      color: T.gold,
-      border: `1.5px solid ${T.gold}`,
+      color: T.goldDeep,
+      border: `1.5px solid ${T.goldDeep}`,
     },
     ghost: {
       background: "transparent",
@@ -778,6 +489,7 @@ const Btn = ({
   const sizes = { sm: "7px 14px", md: "10px 22px", lg: "13px 30px" };
   return (
     <button
+      type={type}
       onClick={onClick}
       disabled={disabled || loading}
       className="nh-btn"
@@ -814,7 +526,7 @@ const Btn = ({
   );
 };
 
-const Badge = ({ children, color = T.gold, bg }) => (
+const Badge = ({ children, color = T.goldDeep, bg }) => (
   <span
     style={{
       background: bg || color + "18",
@@ -961,7 +673,7 @@ const Spinner = () => (
 );
 
 // ─── AUTH PAGES ───────────────────────────────────────────────────────────────
-function AuthPage({ onAuth, backendReady }) {
+function AuthPage({ onAuth, backendReady, demoMode }) {
   const [mode, setMode] = useState("login");
   const [form, setForm] = useState({
     email: "",
@@ -973,11 +685,15 @@ function AuthPage({ onAuth, backendReady }) {
   const [loading, setLoading] = useState(false);
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
 
-  const submit = async () => {
+  const submit = async (e) => {
+    e?.preventDefault();
+    if (loading) return;
     setErr("");
     setLoading(true);
     if (!backendReady) {
       try {
+        if (!demoMode) throw new Error("Sign-in is not configured yet.");
+        const { USERS_DB } = await loadMockData();
         const u = USERS_DB[form.email];
         if (mode === "login") {
           if (!u || u.password !== form.password)
@@ -1183,7 +899,12 @@ function AuthPage({ onAuth, backendReady }) {
             : "Create your free account today."}
         </p>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <form
+          onSubmit={submit}
+          noValidate
+          aria-label={mode === "login" ? "Sign in" : "Create account"}
+          style={{ display: "flex", flexDirection: "column", gap: 14 }}
+        >
           {mode === "register" && (
             <div>
               <label
@@ -1225,7 +946,6 @@ function AuthPage({ onAuth, backendReady }) {
               placeholder="you@email.com"
               value={form.email}
               onChange={(e) => set("email", e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submit()}
             />
           </div>
           <div>
@@ -1247,7 +967,6 @@ function AuthPage({ onAuth, backendReady }) {
               placeholder="••••••••"
               value={form.password}
               onChange={(e) => set("password", e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submit()}
             />
           </div>
           {mode === "register" && (
@@ -1276,6 +995,7 @@ function AuthPage({ onAuth, backendReady }) {
 
           {err && (
             <div
+              role="alert"
               style={{
                 background: T.roseL,
                 color: T.rose,
@@ -1288,22 +1008,23 @@ function AuthPage({ onAuth, backendReady }) {
             </div>
           )}
 
-          <Btn onClick={submit} loading={loading} full size="lg">
+          <Btn type="submit" loading={loading} full size="lg">
             {mode === "login" ? "Sign In" : "Create Account"}
           </Btn>
-        </div>
+        </form>
 
-        {mode === "login" && (
+        {mode === "login" && demoMode && (
           <div style={{ marginTop: 12, textAlign: "center" }}>
             <span style={{ fontSize: 12, color: T.slate }}>Demo: </span>
             <button
+              type="button"
               onClick={() => {
                 set("email", "demo@newhorizon.com");
                 set("password", "demo123");
               }}
               style={{
                 background: "none",
-                color: T.gold,
+                color: T.goldDeep,
                 fontSize: 12,
                 fontWeight: 500,
               }}
@@ -1325,11 +1046,12 @@ function AuthPage({ onAuth, backendReady }) {
             ? "Don't have an account? "
             : "Already have an account? "}
           <button
+            type="button"
             onClick={() => {
               setMode(mode === "login" ? "register" : "login");
               setErr("");
             }}
-            style={{ background: "none", color: T.gold, fontWeight: 500 }}
+            style={{ background: "none", color: T.goldDeep, fontWeight: 500 }}
           >
             {mode === "login" ? "Sign Up Free" : "Sign In"}
           </button>
@@ -1441,7 +1163,7 @@ function SideNav({ page, setPage, user, notifsCount, messagesCount }) {
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.background = T.ivory;
-              e.currentTarget.style.color = T.gold;
+              e.currentTarget.style.color = T.goldDeep;
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.background = "transparent";
@@ -1483,7 +1205,7 @@ function SideNav({ page, setPage, user, notifsCount, messagesCount }) {
               borderRadius: 10,
               border: "none",
               background: page === n.id ? T.gold + "14" : "transparent",
-              color: page === n.id ? T.gold : T.slate,
+              color: page === n.id ? T.goldDeep : T.slate,
               fontWeight: page === n.id ? 600 : 400,
               fontSize: 14,
               marginBottom: 2,
@@ -1537,9 +1259,68 @@ function SideNav({ page, setPage, user, notifsCount, messagesCount }) {
 }
 
 // ─── DASHBOARD ────────────────────────────────────────────────────────────────
-function Dashboard({ user, setPage, unread }) {
+// Sample feed for demo mode only.
+const DEMO_ACTIVITY = [
+  {
+    avatar: "KM",
+    name: "Keisha M.",
+    action: "posted a new legal guide",
+    time: "2m ago",
+    color: "#6B4A8A",
+  },
+  {
+    avatar: "DW",
+    name: "Devon W.",
+    action: "is now connected with 3 people",
+    time: "14m ago",
+    color: "#2C6FAC",
+  },
+  {
+    avatar: "AR",
+    name: "Alicia R.",
+    action: "shared a job at Fresh Start Kitchens",
+    time: "1h ago",
+    color: "#3D7A5F",
+  },
+  {
+    avatar: "TB",
+    name: "Tyrone B.",
+    action: "published a new blog post",
+    time: "3h ago",
+    color: "#B8975A",
+  },
+  {
+    avatar: "SC",
+    name: "Sandra C.",
+    action: "found housing through our Resources page",
+    time: "5h ago",
+    color: "#8B4A5A",
+  },
+];
+
+// Share of the five profile fields a member has filled in, as a percentage.
+function profileCompletion(p = {}) {
+  const filled = [p.name, p.age, p.state, p.bio, p.interests?.length].filter(
+    Boolean,
+  ).length;
+  return Math.round((filled / 5) * 100);
+}
+
+function Dashboard({
+  user,
+  setPage,
+  unread,
+  demoMode,
+  counts,
+  jobs = EMPTY_ARRAY,
+  posts = EMPTY_ARRAY,
+}) {
+  const completion = profileCompletion(user);
+  const live = (n) => (n ?? "—");
+  // Live members see only their real numbers. The sample trends and the
+  // profile-view count have no data source yet, so they appear in demo only.
   const stats = [
-    {
+    demoMode && {
       label: "Profile Views",
       val: 142,
       icon: "👁",
@@ -1548,37 +1329,42 @@ function Dashboard({ user, setPage, unread }) {
     },
     {
       label: "Connections",
-      val: user?.connections || 12,
+      val: demoMode ? user?.connections || 12 : live(counts?.connections),
       icon: "🤝",
-      trend: "3 new matches",
+      trend: demoMode ? "3 new matches" : "People you've connected with",
       color: T.success,
     },
     {
       label: "Job Applications",
-      val: user?.jobApps || 3,
+      val: demoMode ? user?.jobApps || 3 : live(counts?.jobApps),
       icon: "💼",
-      trend: "1 interview set",
-      color: T.gold,
+      trend: demoMode ? "1 interview set" : "Applications sent",
+      color: T.goldDeep,
     },
     {
-      label: "Messages",
-      val: user?.messageCount || 47,
+      label: demoMode ? "Messages" : "Conversations",
+      val: demoMode ? user?.messageCount || 47 : live(counts?.conversations),
       icon: "✉",
-      trend: `${unread || 0} unread`,
+      trend: `${unread ?? "—"} unread`,
       color: T.rose,
     },
-  ];
+  ].filter(Boolean);
   const quickLinks = [
     {
       label: "Complete Profile",
-      desc: "80% done — finish for more matches",
+      desc:
+        completion >= 100
+          ? "Your profile is complete"
+          : `${completion}% done — finish for more matches`,
       icon: "◯",
       page: "Profile",
-      urgent: true,
+      urgent: completion < 100,
     },
     {
       label: "Apply to Jobs",
-      desc: "6 new listings match your profile",
+      desc: jobs.length
+        ? `${jobs.length} listing${jobs.length === 1 ? "" : "s"} open`
+        : "Browse felony-friendly employers",
       icon: "💼",
       page: "Jobs",
     },
@@ -1661,7 +1447,7 @@ function Dashboard({ user, setPage, unread }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(4,1fr)",
+          gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))",
           gap: 16,
           marginBottom: 28,
         }}
@@ -1779,7 +1565,7 @@ function Dashboard({ user, setPage, unread }) {
                       fontSize: 14,
                       fontWeight: 500,
                       marginBottom: 2,
-                      color: q.urgent ? T.gold : T.charcoal,
+                      color: q.urgent ? T.goldDeep : T.charcoal,
                     }}
                   >
                     {q.label}
@@ -1816,43 +1602,16 @@ function Dashboard({ user, setPage, unread }) {
               overflow: "hidden",
             }}
           >
-            {[
-              {
-                avatar: "KM",
-                name: "Keisha M.",
-                action: "posted a new legal guide",
-                time: "2m ago",
-                color: "#6B4A8A",
-              },
-              {
-                avatar: "DW",
-                name: "Devon W.",
-                action: "is now connected with 3 people",
-                time: "14m ago",
-                color: "#2C6FAC",
-              },
-              {
-                avatar: "AR",
-                name: "Alicia R.",
-                action: "shared a job at Fresh Start Kitchens",
-                time: "1h ago",
-                color: "#3D7A5F",
-              },
-              {
-                avatar: "TB",
-                name: "Tyrone B.",
-                action: "published a new blog post",
-                time: "3h ago",
-                color: "#B8975A",
-              },
-              {
-                avatar: "SC",
-                name: "Sandra C.",
-                action: "found housing through our Resources page",
-                time: "5h ago",
-                color: "#8B4A5A",
-              },
-            ].map((a, i) => (
+            {(demoMode
+              ? DEMO_ACTIVITY
+              : posts.slice(0, 5).map((post) => ({
+                  avatar: post.authorAvatar,
+                  name: post.author,
+                  action: `published "${post.title}"`,
+                  time: post.date,
+                  color: T.goldDeep,
+                }))
+            ).map((a, i, list) => (
               <div
                 key={i}
                 style={{
@@ -1860,7 +1619,8 @@ function Dashboard({ user, setPage, unread }) {
                   alignItems: "center",
                   gap: 12,
                   padding: "12px 16px",
-                  borderBottom: i < 4 ? `1px solid ${T.mist}` : "none",
+                  borderBottom:
+                    i < list.length - 1 ? `1px solid ${T.mist}` : "none",
                 }}
               >
                 <Avatar initials={a.avatar} size={32} color={a.color} />
@@ -1878,6 +1638,12 @@ function Dashboard({ user, setPage, unread }) {
                 </span>
               </div>
             ))}
+            {!demoMode && posts.length === 0 && (
+              <div style={{ padding: "18px 16px", fontSize: 13, color: T.slate }}>
+                No community activity yet. New stories and guides will show up
+                here.
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1995,7 +1761,7 @@ function ConnectPage({ setPage, setChatUser, community, user, backendReady }) {
             marginBottom: 6,
           }}
         >
-          Connect with <em style={{ color: T.gold }}>Others</em>
+          Connect with <em style={{ color: T.goldDeep }}>Others</em>
         </h1>
         <p style={{ color: T.slate }}>
           Meet people who understand your journey. Filter by state or shared
@@ -2025,7 +1791,7 @@ function ConnectPage({ setPage, setChatUser, community, user, backendReady }) {
                 padding: "6px 14px",
                 borderRadius: 7,
                 border: "none",
-                background: filter.state === s ? T.gold : "transparent",
+                background: filter.state === s ? T.goldDeep : "transparent",
                 color: filter.state === s ? "white" : T.slate,
                 fontSize: 13,
                 fontWeight: filter.state === s ? 500 : 400,
@@ -2047,22 +1813,6 @@ function ConnectPage({ setPage, setChatUser, community, user, backendReady }) {
           ))}
         </select>
       </div>
-
-      {backendReady && (
-        <div
-          style={{
-            marginBottom: 18,
-            padding: "10px 14px",
-            background: T.infoL,
-            border: `1px solid ${T.info}25`,
-            color: T.info,
-            borderRadius: 10,
-            fontSize: 13,
-          }}
-        >
-          Community profiles are loading from the database.
-        </div>
-      )}
 
       <div
         style={{
@@ -2195,7 +1945,6 @@ function ConnectPage({ setPage, setChatUser, community, user, backendReady }) {
 }
 
 // ─── MESSAGES / REAL-TIME CHAT ────────────────────────────────────────────────
-const EMPTY_ARRAY = [];
 
 function MessagesPage({
   user,
@@ -2203,17 +1952,60 @@ function MessagesPage({
   setChatUser,
   community,
   backendReady,
+  demoMode,
   refreshUnread,
+  setPage,
 }) {
-  const [conversations, setConversations] = useState(DEMO_MESSAGES);
+  // Sample threads exist only in demo mode; live members start empty.
+  const [conversations, setConversations] = useState(() =>
+    demoMode ? mock.DEMO_MESSAGES : {},
+  );
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sendError, setSendError] = useState(null);
   const [showPeerProfile, setShowPeerProfile] = useState(false);
   const messagesEnd = useRef(null);
-  const conversationList = useMemo(() => community.slice(0, 8), [community]);
-  const activePeer = chatUser || conversationList[0] || community[0];
+  // Live: only people the member actually has a thread with (plus whoever
+  // they just chose to message). Demo: the sample community.
+  const [threads, setThreads] = useState(null);
+  useEffect(() => {
+    if (!backendReady || !user?.id) return;
+    let cancelled = false;
+    MessageService.listConversations()
+      .then((rows) => {
+        if (cancelled) return;
+        const byId = new Map(community.map((m) => [m.id, m]));
+        setThreads(
+          (rows || [])
+            .filter((r) => r?.partner?.id)
+            .map((r) => ({
+              ...normalizeCommunityMember({
+                id: r.partner.id,
+                name: r.partner.name,
+                avatar: r.partner.avatar,
+              }),
+              ...byId.get(r.partner.id),
+              preview: r.content || "",
+              previewTime: r.created_at ? formatRelative(r.created_at) : "",
+            })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setThreads([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendReady, user?.id, community]);
+  const conversationList = useMemo(() => {
+    if (!backendReady) return community.slice(0, 8);
+    const list = threads || EMPTY_ARRAY;
+    if (chatUser && !list.some((t) => t.id === chatUser.id))
+      return [chatUser, ...list];
+    return list;
+  }, [backendReady, community, threads, chatUser]);
+  const activePeer = chatUser || conversationList[0];
   const msgs = conversations[activePeer?.id] || EMPTY_ARRAY;
 
   useEffect(() => {
@@ -2242,7 +2034,7 @@ function MessagesPage({
           setConversations((p) => ({
             ...p,
             [activePeer.id]:
-              p[activePeer.id] || DEMO_MESSAGES[activePeer.id] || [],
+              p[activePeer.id] || [],
           }));
         }
       } finally {
@@ -2256,7 +2048,7 @@ function MessagesPage({
   }, [activePeer?.id, backendReady, refreshUnread, user?.id]);
 
   const sendMsg = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() || !activePeer?.id) return;
     const draft = input;
     const newMsg = { from: "me", text: draft, time: "Now" };
     setConversations((p) => ({
@@ -2267,6 +2059,13 @@ function MessagesPage({
     if (backendReady && user?.id && activePeer?.id) {
       try {
         await MessageService.sendMessage(user.id, activePeer.id, draft);
+        // The thread now exists: keep this person in the sidebar (at the
+        // top, with the new preview) after the member switches chats.
+        const peer = activePeer;
+        setThreads((prev) => [
+          { ...peer, preview: draft, previewTime: "now" },
+          ...(prev || []).filter((t) => t.id !== peer.id),
+        ]);
         refreshUnread?.();
         return;
       } catch {
@@ -2302,6 +2101,46 @@ function MessagesPage({
       }));
     }, 1500);
   };
+
+  if (!activePeer && backendReady && threads === null) return <Spinner />;
+
+  if (!activePeer) {
+    return (
+      <div
+        className="fade-up"
+        style={{
+          minHeight: "70vh",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          padding: "48px 24px",
+          gap: 12,
+        }}
+      >
+        <div style={{ fontSize: 40 }} aria-hidden="true">
+          ✉
+        </div>
+        <h2
+          style={{
+            fontFamily: "'Cormorant Garamond',serif",
+            fontSize: 30,
+            fontWeight: 600,
+          }}
+        >
+          No conversations yet
+        </h2>
+        <p style={{ color: T.slate, fontSize: 14, maxWidth: 380, lineHeight: 1.7 }}>
+          Connect with other members first. Once you&apos;re connected, you can
+          message them here.
+        </p>
+        {setPage && (
+          <Btn onClick={() => setPage("Connect")}>Find people to connect with</Btn>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -2386,7 +2225,9 @@ function MessagesPage({
                     {u.name.split(" ")[0]}
                   </span>
                   <span style={{ fontSize: 11, color: T.slate }}>
-                    {(conversations[u.id] || []).slice(-1)[0]?.time || ""}
+                    {(conversations[u.id] || []).slice(-1)[0]?.time ||
+                      u.previewTime ||
+                      ""}
                   </span>
                 </div>
                 <div
@@ -2399,6 +2240,7 @@ function MessagesPage({
                   }}
                 >
                   {(conversations[u.id] || []).slice(-1)[0]?.text ||
+                    u.preview ||
                     "Start a conversation"}
                 </div>
               </div>
@@ -2834,7 +2676,7 @@ function JobsPage({ user, jobs, setJobs, backendReady }) {
             marginBottom: 6,
           }}
         >
-          Felony-Friendly <em style={{ color: T.gold }}>Jobs</em>
+          Felony-Friendly <em style={{ color: T.goldDeep }}>Jobs</em>
         </h1>
         <p style={{ color: T.slate }}>
           Every listing is from employers who actively welcome returning
@@ -2991,7 +2833,7 @@ function JobsPage({ user, jobs, setJobs, backendReady }) {
                     background: j.saved ? T.gold + "15" : "white",
                     fontSize: 14,
                     cursor: "pointer",
-                    color: j.saved ? T.gold : T.slate,
+                    color: j.saved ? T.goldDeep : T.slate,
                     transition: "transform .15s, background .15s, border-color .15s",
                   }}
                   onMouseEnter={(e) => { e.currentTarget.style.transform = "scale(1.08)"; }}
@@ -3051,7 +2893,7 @@ function ResourcesPage() {
             marginBottom: 6,
           }}
         >
-          Reentry <em style={{ color: T.gold }}>Resources</em>
+          Reentry <em style={{ color: T.goldDeep }}>Resources</em>
         </h1>
         <p style={{ color: T.slate }}>
           Verified links to official programs, hotlines, and support
@@ -3101,7 +2943,7 @@ function ResourcesPage() {
               padding: "10px 20px",
               border: "none",
               background: "transparent",
-              color: tab === t.id ? T.gold : T.slate,
+              color: tab === t.id ? T.goldDeep : T.slate,
               fontWeight: tab === t.id ? 500 : 400,
               fontSize: 14,
               borderBottom:
@@ -3175,7 +3017,7 @@ function ResourcesPage() {
                 {r.desc}
               </div>
             </div>
-            <span style={{ color: T.gold, fontSize: 18, flexShrink: 0 }}>
+            <span style={{ color: T.goldDeep, fontSize: 18, flexShrink: 0 }}>
               →
             </span>
           </a>
@@ -3258,7 +3100,7 @@ function CalculatorPage() {
             marginBottom: 6,
           }}
         >
-          Sentence <em style={{ color: T.gold }}>Calculator</em>
+          Sentence <em style={{ color: T.goldDeep }}>Calculator</em>
         </h1>
         <p style={{ color: T.slate }}>
           Estimate release dates based on your state&apos;s good-time laws. For
@@ -3622,7 +3464,7 @@ function BlogPage({ posts, user, backendReady }) {
           onClick={() => setOpen(null)}
           style={{
             background: "none",
-            color: T.gold,
+            color: T.goldDeep,
             fontSize: 14,
             marginBottom: 24,
             display: "flex",
@@ -3816,7 +3658,7 @@ function BlogPage({ posts, user, backendReady }) {
             marginBottom: 6,
           }}
         >
-          Stories & <em style={{ color: T.gold }}>Guides</em>
+          Stories & <em style={{ color: T.goldDeep }}>Guides</em>
         </h1>
         <p style={{ color: T.slate }}>
           Real stories, legal guides, and expert insights from our community.
@@ -3833,9 +3675,9 @@ function BlogPage({ posts, user, backendReady }) {
             style={{
               padding: "7px 18px",
               borderRadius: 30,
-              background: cat === c ? T.gold : "white",
+              background: cat === c ? T.goldDeep : "white",
               color: cat === c ? "white" : T.slate,
-              border: `1px solid ${cat === c ? T.gold : T.mist}`,
+              border: `1px solid ${cat === c ? T.goldDeep : T.mist}`,
               fontSize: 13,
               fontWeight: cat === c ? 500 : 400,
               cursor: "pointer",
@@ -3965,7 +3807,7 @@ function BlogPage({ posts, user, backendReady }) {
 }
 
 // ─── PROFILE PAGE ─────────────────────────────────────────────────────────────
-function ProfilePage({ user, setUser, onLogout, backendReady }) {
+function ProfilePage({ user, setUser, onLogout, backendReady, demoMode, counts }) {
   const [form, setForm] = useState({
     name: user?.name || "",
     age: user?.age || "",
@@ -4096,7 +3938,7 @@ function ProfilePage({ user, setUser, onLogout, backendReady }) {
             marginBottom: 6,
           }}
         >
-          My <em style={{ color: T.gold }}>Profile</em>
+          My <em style={{ color: T.goldDeep }}>Profile</em>
         </h1>
       </div>
 
@@ -4155,9 +3997,11 @@ function ProfilePage({ user, setUser, onLogout, backendReady }) {
         </div>
         <div style={{ display: "flex", gap: 20, textAlign: "center" }}>
           {[
-            ["12", "Connections"],
-            ["3", "Applied"],
-            ["47", "Messages"],
+            [demoMode ? user?.connections || 0 : counts?.connections ?? "—", "Connections"],
+            [demoMode ? user?.jobApps || 0 : counts?.jobApps ?? "—", "Applied"],
+            demoMode
+              ? [user?.messageCount || 0, "Messages"]
+              : [counts?.conversations ?? "—", "Conversations"],
           ].map(([n, l]) => (
             <div key={l}>
               <div
@@ -4165,7 +4009,7 @@ function ProfilePage({ user, setUser, onLogout, backendReady }) {
                   fontFamily: "'Cormorant Garamond',serif",
                   fontSize: 22,
                   fontWeight: 600,
-                  color: T.gold,
+                  color: T.goldDeep,
                 }}
               >
                 {n}
@@ -4616,33 +4460,100 @@ function ProfilePage({ user, setUser, onLogout, backendReady }) {
   );
 }
 
+// ─── CONFIG ERROR ─────────────────────────────────────────────────────────────
+// Shown by a production build that has no Neon Auth settings, so a deployed
+// site never pretends to sign people in while saving nothing.
+function ConfigError() {
+  return (
+    <main
+      id="main"
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: T.ivory,
+        padding: 24,
+      }}
+    >
+      <div
+        role="alert"
+        style={{
+          maxWidth: 460,
+          background: "white",
+          border: `1px solid ${T.mist}`,
+          borderRadius: 16,
+          padding: "36px 32px",
+          textAlign: "center",
+          boxShadow: `0 18px 40px -20px ${T.charcoal}26`,
+        }}
+      >
+        <div
+          style={{
+            fontFamily: "'Cormorant Garamond',serif",
+            fontSize: 30,
+            fontWeight: 600,
+            marginBottom: 10,
+          }}
+        >
+          New Horizon is not set up yet
+        </div>
+        <p style={{ color: T.slate, fontSize: 14, lineHeight: 1.7 }}>
+          Sign-in is not configured on this site, so accounts are switched off
+          for now. Please check back soon.
+        </p>
+        <p style={{ color: T.slate, fontSize: 12, lineHeight: 1.6, marginTop: 16 }}>
+          Site owner: set <code>VITE_NEON_AUTH_URL</code> and rebuild. See{" "}
+          <code>ENVIRONMENT.md</code>.
+        </p>
+      </div>
+    </main>
+  );
+}
+
 // ─── APP ROOT ─────────────────────────────────────────────────────────────────
 export default function App() {
   const [user, setUser] = useState(null);
   const [page, setPage] = useState("Dashboard");
-  const [chatUser, setChatUser] = useState(COMMUNITY[0]);
-  const [community, setCommunity] = useState(COMMUNITY);
-  const [jobs, setJobs] = useState(JOBS);
-  const [posts, setPosts] = useState(BLOG_POSTS);
-  const [unreadMessages, setUnreadMessages] = useState(3);
-  const [unreadNotifications, setUnreadNotifications] = useState(3);
-  const [booting, setBooting] = useState(BACKEND_READY);
+  const [chatUser, setChatUser] = useState(null);
+  const [community, setCommunity] = useState(EMPTY_ARRAY);
+  const [jobs, setJobs] = useState(EMPTY_ARRAY);
+  const [posts, setPosts] = useState(EMPTY_ARRAY);
+  // null = not loaded yet (or failed): shown as "—", never as a made-up 0.
+  const [unreadMessages, setUnreadMessages] = useState(null);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  // Live activity counts derived from the API; null = not loaded (shown as —).
+  const [counts, setCounts] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [booting, setBooting] = useState(BACKEND_READY || DEMO_MODE);
+  const userId = user?.id;
+  // Account-scoped state never carries over to a different member: reset it
+  // during render when the signed-in id changes (React's pattern for
+  // adjusting state to a changed value).
+  const [stateFor, setStateFor] = useState(userId);
+  if (stateFor !== userId) {
+    setStateFor(userId);
+    setUnreadMessages(null);
+    // Jobs carry this member's saved flags; never show another member's.
+    setJobs(EMPTY_ARRAY);
+    setUnreadNotifications(0);
+    setCounts(null);
+    setLoadFailed(false);
+  }
 
   const refreshUnread = async (userId = user?.id) => {
-    if (!BACKEND_READY || !userId) {
-      setUnreadMessages(3);
-      return;
-    }
+    if (!BACKEND_READY || !userId) return;
     try {
       const count = await MessageService.getUnreadCount(userId);
       setUnreadMessages(count || 0);
     } catch {
-      setUnreadMessages(3);
+      // Keep the last known count; never show a made-up number.
     }
   };
 
   useEffect(() => {
     if (!BACKEND_READY) {
+      if (DEMO_MODE) loadMockData().finally(() => setBooting(false));
       return;
     }
     let mounted = true;
@@ -4655,7 +4566,7 @@ export default function App() {
             setUser((current) => current || normalizeProfile(profile));
         }
       } catch {
-        // Fall back to demo mode if backend bootstrap fails.
+        // No session yet: show the sign-in screen.
       } finally {
         if (mounted) setBooting(false);
       }
@@ -4685,65 +4596,107 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let cancelled = false;
-    const loadData = async () => {
-      if (!BACKEND_READY) {
-        setCommunity(COMMUNITY);
-        setJobs(JOBS);
-        setPosts(BLOG_POSTS);
-        setUnreadNotifications(3);
-        return;
-      }
-      try {
-        const [communityData, jobsData, savedJobs, postData, notifications] =
-          await Promise.all([
-            ProfileService.getCommunity().catch(() => null),
-            JobService.listJobs({}),
-            JobService.getSavedJobs(user.id),
-            BlogService.listPosts(),
-            NotificationService.listNotifications(user.id),
-          ]);
+
+    if (!BACKEND_READY) {
+      loadMockData().then((m) => {
         if (cancelled) return;
-        const savedIds = new Set(
-          (savedJobs || []).map((job) => job?.job?.id).filter(Boolean),
-        );
-        setCommunity(
-          communityData && communityData.length
-            ? communityData.map(normalizeCommunityMember)
-            : COMMUNITY,
-        );
-        setJobs(
-          (jobsData || []).map((job) => normalizeJob(job, savedIds)).length
-            ? (jobsData || []).map((job) => normalizeJob(job, savedIds))
-            : JOBS,
-        );
-        setPosts(
-          (postData || []).map(normalizeBlogPost).length
-            ? (postData || []).map(normalizeBlogPost)
-            : BLOG_POSTS,
-        );
-        const unreadNotifCount = (notifications || []).filter(
-          (n) => !n.read,
-        ).length;
-        setUnreadNotifications(unreadNotifCount || 0);
-      } catch {
-        if (!cancelled) {
-          setCommunity(COMMUNITY);
-          setJobs(JOBS);
-          setPosts(BLOG_POSTS);
-          setUnreadNotifications(3);
-        }
-      }
+        setCommunity(m.COMMUNITY);
+        setJobs(m.JOBS);
+        setPosts(m.BLOG_POSTS);
+        setChatUser((c) => c || m.COMMUNITY[0] || null);
+        setUnreadMessages(DEMO_MODE ? 3 : 0);
+        setUnreadNotifications(DEMO_MODE ? 3 : 0);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // Live mode shows only real data. Each request settles on its own, so a
+    // slow or failed one never blocks the others. A failure keeps what is
+    // already on screen and raises a notice instead of looking like an
+    // empty account.
+    const failed = (what) => (err) => {
+      console.warn(`[New Horizon] Could not load ${what}:`, err);
+      if (!cancelled) setLoadFailed(true);
+      return null;
     };
-    loadData();
+    const settle = (promise, what, apply) =>
+      promise.then(
+        (data) => {
+          if (!cancelled) apply(data);
+        },
+        failed(what),
+      );
+
+    settle(ProfileService.getCommunity(), "community", (data) =>
+      setCommunity((data || []).map(normalizeCommunityMember)),
+    );
+    settle(BlogService.listPosts(), "posts", (data) =>
+      setPosts((data || []).map(normalizeBlogPost)),
+    );
+    settle(NotificationService.listNotifications(userId), "notifications", (data) =>
+      setUnreadNotifications((data || []).filter((n) => !n.read).length),
+    );
+    settle(MessageService.getUnreadCount(userId), "unread messages", (count) =>
+      setUnreadMessages(count || 0),
+    );
+
+    // Jobs show as soon as they arrive, keeping this member's current saved
+    // flags (job state is cleared when the member changes). Saved flags are
+    // then reconciled when /saved-jobs answers; if it fails, they are kept.
+    let savedIds = null;
+    const applySaved = (list) =>
+      savedIds ? list.map((j) => ({ ...j, saved: savedIds.has(j.id) })) : list;
+    settle(JobService.listJobs({}), "jobs", (data) =>
+      setJobs((prev) => {
+        const prevSaved = new Set(prev.filter((j) => j.saved).map((j) => j.id));
+        return applySaved((data || []).map((job) => normalizeJob(job, prevSaved)));
+      }),
+    );
+    settle(JobService.getSavedJobs(userId), "saved jobs", (rows) => {
+      savedIds = new Set((rows || []).map((row) => row?.job?.id).filter(Boolean));
+      setJobs((prev) => applySaved(prev));
+    });
+
+    // Activity counts from existing routes: mutual likes are connections.
+    Promise.allSettled([
+      ConnectionService.getConnections(),
+      JobService.listApplications(),
+      MessageService.listConversations(),
+    ]).then(([likes, apps, convos]) => {
+      if (cancelled) return;
+      const next = { connections: null, jobApps: null, conversations: null };
+      if (likes.status === "fulfilled") {
+        const rows = likes.value || [];
+        const iLiked = new Set(
+          rows.filter((r) => r.user_a === userId).map((r) => r.user_b),
+        );
+        next.connections = new Set(
+          rows
+            .filter((r) => r.user_b === userId && iLiked.has(r.user_a))
+            .map((r) => r.user_a),
+        ).size;
+      }
+      if (apps.status === "fulfilled") next.jobApps = (apps.value || []).length;
+      if (convos.status === "fulfilled")
+        next.conversations = (convos.value || []).length;
+      [likes, apps, convos]
+        .filter((r) => r.status === "rejected")
+        .forEach((r) => failed("activity counts")(r.reason));
+      setCounts(next);
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   const handleAuth = async ({ mode, form, user: demoUser }) => {
     if (mode === "demo-login" || mode === "demo-register") {
+      if (!DEMO_MODE) throw new Error("Sign-in is not configured yet.");
       setUser(normalizeProfile(demoUser));
       return;
     }
@@ -4780,12 +4733,28 @@ export default function App() {
     }
     setUser(null);
     setPage("Dashboard");
-    setChatUser(COMMUNITY[0]);
+    setChatUser(null);
+    setUnreadMessages(null);
+    setUnreadNotifications(0);
   };
 
+  if (!BACKEND_READY && !DEMO_MODE) return <ConfigError />;
   if (booting) return <Spinner />;
   if (!user)
-    return <AuthPage onAuth={handleAuth} backendReady={BACKEND_READY} />;
+    return (
+      <>
+        <a href="#main" className="nh-skip">
+          Skip to content
+        </a>
+        <main id="main" tabIndex={-1} style={{ outline: "none" }}>
+          <AuthPage
+            onAuth={handleAuth}
+            backendReady={BACKEND_READY}
+            demoMode={DEMO_MODE}
+          />
+        </main>
+      </>
+    );
 
   const pageProps = {
     user,
@@ -4799,6 +4768,8 @@ export default function App() {
     posts,
     unread: unreadMessages,
     backendReady: BACKEND_READY,
+    demoMode: DEMO_MODE,
+    counts,
     refreshUnread,
     onLogout: handleLogout,
   };
@@ -4815,6 +4786,9 @@ export default function App() {
 
   return (
     <div style={{ display: "flex", minHeight: "100vh" }}>
+      <a href="#main" className="nh-skip">
+        Skip to content
+      </a>
       <SideNav
         page={page}
         setPage={setPage}
@@ -4822,7 +4796,27 @@ export default function App() {
         notifsCount={unreadNotifications}
         messagesCount={unreadMessages}
       />
-      <main style={{ flex: 1, overflowY: "auto", position: "relative" }}>
+      <main
+        id="main"
+        tabIndex={-1}
+        style={{ flex: 1, overflowY: "auto", position: "relative", outline: "none" }}
+      >
+        {loadFailed && (
+          <div
+            role="status"
+            style={{
+              margin: "16px 36px 0",
+              padding: "10px 14px",
+              background: T.warnL,
+              border: `1px solid ${T.warn}30`,
+              color: T.warn,
+              borderRadius: 10,
+              fontSize: 13,
+            }}
+          >
+            Some sections couldn&apos;t load. Refresh the page to try again.
+          </div>
+        )}
         {pages[page] || <Dashboard {...pageProps} />}
       </main>
     </div>
