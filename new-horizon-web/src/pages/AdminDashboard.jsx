@@ -12,6 +12,7 @@ import { BACKEND_READY } from "../services/database-service.js";
 const T = {
   gold: "#B8975A",
   goldL: "#D4B07A",
+  goldDeep: "#8A6A2F", // gold for text on light backgrounds (WCAG AA)
   charcoal: "#1C1C1E",
   slate: "#4A4A52",
   mist: "#E8E4DC",
@@ -29,14 +30,6 @@ const T = {
   sidebar: "#141416",
 };
 
-if (!document.getElementById("nh-fonts")) {
-  const fontLink = document.createElement("link");
-  fontLink.id = "nh-fonts";
-  fontLink.rel = "stylesheet";
-  fontLink.href =
-    "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&display=swap";
-  document.head.appendChild(fontLink);
-}
 
 const css = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -571,7 +564,7 @@ function Overview() {
       label: "Messages Today",
       value: STATS.messagesToday,
       sub: "Across all conversations",
-      color: T.gold,
+      color: T.goldDeep,
       trend: "12%",
     },
     {
@@ -593,7 +586,7 @@ function Overview() {
       label: "Push Sent (30d)",
       value: STATS.pushSent,
       sub: "Avg 94% delivery rate",
-      color: T.gold,
+      color: T.goldDeep,
       trend: "6%",
     },
     {
@@ -623,7 +616,7 @@ function Overview() {
             marginBottom: 4,
           }}
         >
-          Admin <em style={{ color: T.gold }}>Overview</em>
+          Admin <em style={{ color: T.goldDeep }}>Overview</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           Platform health at a glance —{" "}
@@ -1115,7 +1108,7 @@ function UserManagement() {
             marginBottom: 4,
           }}
         >
-          User <em style={{ color: T.gold }}>Management</em>
+          User <em style={{ color: T.goldDeep }}>Management</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           {users.length.toLocaleString()} registered members
@@ -1566,7 +1559,7 @@ function JobApprovals() {
             marginBottom: 4,
           }}
         >
-          Job <em style={{ color: T.gold }}>Approvals</em>
+          Job <em style={{ color: T.goldDeep }}>Approvals</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           {jobs.length} listings pending review
@@ -1689,7 +1682,7 @@ function ContentModeration() {
             marginBottom: 4,
           }}
         >
-          Content <em style={{ color: T.gold }}>Moderation</em>
+          Content <em style={{ color: T.goldDeep }}>Moderation</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           {posts.length} blog posts pending review
@@ -1812,7 +1805,7 @@ function ReportsQueue() {
             marginBottom: 4,
           }}
         >
-          Reports <em style={{ color: T.gold }}>Queue</em>
+          Reports <em style={{ color: T.goldDeep }}>Queue</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           {reports.filter((r) => r.status === "open").length} open ·{" "}
@@ -1957,7 +1950,7 @@ function Analytics() {
             marginBottom: 4,
           }}
         >
-          Platform <em style={{ color: T.gold }}>Analytics</em>
+          Platform <em style={{ color: T.goldDeep }}>Analytics</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           Growth, engagement, and impact metrics — last 7 months
@@ -2003,7 +1996,7 @@ function Analytics() {
                 gap: 6,
               }}
             >
-              <span style={{ fontSize: 11, color: T.gold, fontWeight: 600 }}>
+              <span style={{ fontSize: 11, color: T.goldDeep, fontWeight: 600 }}>
                 {signups[i].toLocaleString()}
               </span>
               <div
@@ -2087,7 +2080,7 @@ function Analytics() {
                 fontFamily: "'Cormorant Garamond',serif",
                 fontSize: 28,
                 fontWeight: 600,
-                color: T.gold,
+                color: T.goldDeep,
                 marginBottom: 2,
               }}
             >
@@ -2152,7 +2145,7 @@ function Analytics() {
                   </span>
                 )}
               </span>
-              <span style={{ fontSize: 13, color: T.gold, fontWeight: 600 }}>
+              <span style={{ fontSize: 13, color: T.goldDeep, fontWeight: 600 }}>
                 {pct}%
               </span>
             </div>
@@ -2204,7 +2197,7 @@ function SystemSettings() {
             marginBottom: 4,
           }}
         >
-          System <em style={{ color: T.gold }}>Settings</em>
+          System <em style={{ color: T.goldDeep }}>Settings</em>
         </h1>
         <p style={{ color: T.slate, fontSize: 14 }}>
           Platform controls and feature toggles
@@ -2430,7 +2423,7 @@ export default function AdminDashboard() {
             marginBottom: 24,
           }}
         >
-          Notification <em style={{ color: T.gold }}>Controls</em>
+          Notification <em style={{ color: T.goldDeep }}>Controls</em>
         </h1>
         <p style={{ color: T.slate, marginBottom: 20 }}>
           Manage push/email templates and quiet-hours delivery in the

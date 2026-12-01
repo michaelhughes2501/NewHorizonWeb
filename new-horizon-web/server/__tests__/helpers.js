@@ -38,8 +38,8 @@ export async function verifyToken(token) {
   return tokens[token]
 }
 
-export async function startApp({ db = fakeDb(), hub = createEventHub(), storage = null, fetchImpl, env = {} } = {}) {
-  const app = createApp({ db, verifyToken, hub, storage, fetchImpl, env: { API_RATE_LIMIT: '10000', ...env } })
+export async function startApp({ db = fakeDb(), hub = createEventHub(), storage = null, fetchImpl, env = {}, distDir } = {}) {
+  const app = createApp({ db, verifyToken, hub, storage, fetchImpl, distDir, env: { API_RATE_LIMIT: '10000', ...env } })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })

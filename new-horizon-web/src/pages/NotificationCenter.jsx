@@ -10,6 +10,7 @@ import {
 const T = {
   gold: "#B8975A",
   goldL: "#D4B07A",
+  goldDeep: "#8A6A2F", // gold for text on light backgrounds (WCAG AA)
   charcoal: "#1C1C1E",
   slate: "#4A4A52",
   mist: "#E8E4DC",
@@ -73,7 +74,7 @@ const TYPE_META = {
   match: { color: T.rose, bg: T.roseL, label: "Match" },
   message: { color: T.info, bg: T.infoL, label: "Message" },
   job: { color: T.success, bg: T.successL, label: "Job Alert" },
-  resource: { color: T.gold, bg: T.cream, label: "Resource" },
+  resource: { color: T.goldDeep, bg: T.cream, label: "Resource" },
   system: { color: T.slate, bg: T.ivory, label: "System" },
   admin: { color: T.warn, bg: T.warnL, label: "Admin" },
 };
@@ -117,14 +118,6 @@ const EMAIL_TEMPLATES = [
   },
 ];
 
-if (!document.getElementById("nh-fonts")) {
-  const fontLink = document.createElement("link");
-  fontLink.id = "nh-fonts";
-  fontLink.rel = "stylesheet";
-  fontLink.href =
-    "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,400&family=DM+Sans:wght@300;400;500&display=swap";
-  document.head.appendChild(fontLink);
-}
 
 const css = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -645,14 +638,14 @@ export default function NotificationCenter() {
                   <span style={{ fontWeight: 600, fontSize: 15 }}>
                     Notifications{" "}
                     {unread > 0 && (
-                      <span style={{ color: T.gold }}>({unread})</span>
+                      <span style={{ color: T.goldDeep }}>({unread})</span>
                     )}
                   </span>
                   <button
                     onClick={markAll}
                     style={{
                       background: "none",
-                      color: T.gold,
+                      color: T.goldDeep,
                       fontSize: 12,
                       fontWeight: 500,
                     }}
@@ -688,7 +681,7 @@ export default function NotificationCenter() {
               gap: 6,
               fontSize: 13,
               fontWeight: 500,
-              color: T.gold,
+              color: T.goldDeep,
               marginBottom: 14,
             }}
           >
@@ -702,7 +695,7 @@ export default function NotificationCenter() {
               marginBottom: 6,
             }}
           >
-            Notification <em style={{ color: T.gold }}>System</em>
+            Notification <em style={{ color: T.goldDeep }}>System</em>
           </h1>
           <p style={{ color: T.slate }}>
             Real-time alerts, preferences, and email templates managed in one
@@ -812,7 +805,7 @@ export default function NotificationCenter() {
                       marginLeft: "auto",
                       padding: "6px 16px",
                       background: "none",
-                      color: T.gold,
+                      color: T.goldDeep,
                       border: `1px solid ${T.gold}`,
                       borderRadius: 20,
                       fontSize: 13,

@@ -12,6 +12,7 @@ Copy [`.env.example`](./.env.example) to `.env`. Browser-safe values only:
 - `VITE_API_BASE_URL`: optional, only when the API is on another origin
 - `VITE_ADMIN_EMAILS`: hashed admin emails for `/admin`
 - `VITE_GOOGLE_OAUTH_CLIENT_ID`: public Google OAuth client id
+- `VITE_DEMO_MODE`: optional, `true` builds a preview with sample data and a demo login when `VITE_NEON_AUTH_URL` is empty. Never set it on the live site. Without Neon Auth settings and without this flag, a production build shows a "not set up yet" screen instead of a sign-in form.
 
 Never put these in a `VITE_` variable:
 
