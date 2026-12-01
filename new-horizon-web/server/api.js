@@ -6,6 +6,7 @@ import express from 'express'
 import { bearerToken } from './auth.js'
 import * as map from './mappers.js'
 import { AVATAR_TYPES } from './storage.js'
+import { createContentFilter } from './content-filter.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PROFILE_FIELDS = {
@@ -22,6 +23,16 @@ const PROFILE_FIELDS = {
   email_notifs: 'bool',
 }
 const LAST_SEEN_EVERY_MS = 60_000
+const REPORT_TARGETS = { user: 'reported_user', post: 'reported_post', message: 'reported_msg' }
+const PUSH_PLATFORMS = new Set(['ios', 'android', 'web'])
+
+// True when either member has blocked the other. A block is a row in
+// connections with status 'blocked' (one row per pair of members); the
+// blocker is the requester. $me is the signed-in member, other is a column.
+const notBlocked = (me, other) => `not exists (
+  select 1 from connections bc where bc.status = 'blocked'
+     and ((bc.requester_id = ${me} and bc.recipient_id = ${other})
+       or (bc.requester_id = ${other} and bc.recipient_id = ${me})))`
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -105,6 +116,10 @@ function translateDbError(err) {
 
 export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fetch, env = process.env }) {
   const router = express.Router()
+  const isAllowed = createContentFilter(env)
+  const checkContent = (...texts) => {
+    if (!isAllowed(...texts)) throw bad('That includes words this community does not allow. Please change it and try again.')
+  }
   const lastSeenAt = new Map()
 
   router.use(express.json({ limit: '64kb' }))
@@ -200,12 +215,22 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
     return map.ownProfile(rows[0])
   }
 
+  const isBlocked = async (me, other) => {
+    const { rows } = await db.query(
+      `select 1 from connections where status = 'blocked'
+        and ((requester_id = $1 and recipient_id = $2) or (requester_id = $2 and recipient_id = $1)) limit 1`,
+      [me, other],
+    )
+    return rows.length > 0
+  }
+
   router.get('/me', async (req, res) => {
     res.json(await getOwnProfile(req.user.id))
   })
 
   router.patch('/me', async (req, res) => {
     const updates = cleanProfileUpdate(req.body)
+    checkContent(updates.name, updates.bio, ...(updates.interests || []))
     const keys = Object.keys(updates)
     if (!keys.length) return res.json(await getOwnProfile(req.user.id))
     const sets = keys.map((k, i) => `${k} = $${i + 2}`).join(', ')
@@ -230,8 +255,8 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
     if (id === req.user.id) return res.json(await getOwnProfile(id))
     const { rows } = await db.query(
       `select ${map.PUBLIC_PROFILE_COLUMNS} from profiles p
-        where p.id = $1 and p.public_profile and not p.is_banned`,
-      [id],
+        where p.id = $1 and p.public_profile and not p.is_banned and ${notBlocked('$2', 'p.id')}`,
+      [id, req.user.id],
     )
     if (!rows.length) throw new HttpError(404, 'Member not found.')
     res.json(rows[0])
@@ -239,7 +264,7 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
 
   router.get('/community', async (req, res) => {
     const params = [req.user.id, limitParam(req.query.limit, 30, 100)]
-    let where = 'p.public_profile and not p.is_banned and p.id <> $1'
+    let where = `p.public_profile and not p.is_banned and p.id <> $1 and ${notBlocked('$1', 'p.id')}`
     if (req.query.state && req.query.state !== 'All') {
       params.push(String(req.query.state))
       where += ` and p.state = $${params.length} and p.show_state`
@@ -387,7 +412,7 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
               o.id as partner_id, o.name as partner_name, o.avatar_initials as partner_avatar
          from conversations c
          join profiles o on o.id = case when c.participant1_id = $1 then c.participant2_id else c.participant1_id end
-        where $1 in (c.participant1_id, c.participant2_id)
+        where $1 in (c.participant1_id, c.participant2_id) and ${notBlocked('$1', 'o.id')}
         order by c.updated_at desc limit 100`,
       [req.user.id],
     )
@@ -403,6 +428,7 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
   router.get('/messages/:partnerId', async (req, res) => {
     const partner = uuidParam(req.params.partnerId, 'partnerId')
     const me = req.user.id
+    if (await isBlocked(me, partner)) return res.json([])
     const convo = await db.query(
       `select id, participant1_id from conversations
         where (participant1_id = $1 and participant2_id = $2) or (participant1_id = $2 and participant2_id = $1)`,
@@ -432,8 +458,10 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
     const recipient = uuidParam(req.body?.recipientId, 'recipientId')
     const body = text(req.body?.content, 'Message', { max: 2000 })
     if (recipient === me) throw bad('You cannot message yourself.')
+    checkContent(body)
     const target = await db.query('select id from profiles where id = $1 and not is_banned', [recipient])
     if (!target.rows.length) throw new HttpError(404, 'Member not found.')
+    if (await isBlocked(me, recipient)) throw new HttpError(403, 'You can’t message this member.')
     const row = await db.transaction(async (tx) => {
       const find = () => tx.query(
         `select id from conversations
@@ -469,9 +497,9 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
 
   router.get('/posts', async (req, res) => {
     const { rows } = await db.query(
-      `${POST_SELECT} where b.is_published and not b.is_flagged
+      `${POST_SELECT} where b.is_published and not b.is_flagged and ${notBlocked('$2', 'b.author_id')}
         order by b.published_at desc nulls last, b.created_at desc limit $1`,
-      [limitParam(req.query.limit, 20, 100)],
+      [limitParam(req.query.limit, 20, 100), req.user.id],
     )
     res.json(rows.map(map.post))
   })
@@ -489,6 +517,7 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
     const title = text(req.body?.title, 'Title', { min: 5, max: 200 })
     const body = text(req.body?.content, 'Post', { min: 10, max: 20000 })
     const category = req.body?.category || 'Story'
+    checkContent(title, body)
     try {
       const { rows } = await db.query(
         `insert into blog_posts (author_id, title, body, category, excerpt)
@@ -541,6 +570,109 @@ export function createApiRouter({ db, verifyToken, hub, storage, fetchImpl = fet
 
   router.post('/notifications/:id/read', async (req, res) => {
     await db.query('update notifications set is_read = true where id = $1 and user_id = $2', [uuidParam(req.params.id), req.user.id])
+    res.status(204).end()
+  })
+
+  // ── Safety: blocking and reports ───────────────────────────────────────
+  router.get('/blocks', async (req, res) => {
+    const { rows } = await db.query(
+      `select p.id, p.name, p.avatar_initials as avatar, c.updated_at as blocked_at
+         from connections c join profiles p on p.id = c.recipient_id
+        where c.requester_id = $1 and c.status = 'blocked' order by c.updated_at desc`,
+      [req.user.id],
+    )
+    res.json(rows)
+  })
+
+  router.post('/blocks', async (req, res) => {
+    const me = req.user.id
+    const target = uuidParam(req.body?.userId, 'userId')
+    if (target === me) throw bad('You cannot block yourself.')
+    try {
+      // One row per pair: turn an existing connection (either direction) into
+      // this member's block, unless the other member already blocked them.
+      await db.query(
+        `insert into connections (requester_id, recipient_id, status) values ($1, $2, 'blocked')
+         on conflict ((least(requester_id::text, recipient_id::text)), (greatest(requester_id::text, recipient_id::text)))
+         do update set requester_id = excluded.requester_id, recipient_id = excluded.recipient_id,
+                       status = 'blocked', updated_at = now()
+           where connections.status <> 'blocked'`,
+        [me, target],
+      )
+    } catch (err) {
+      throw translateDbError(err)
+    }
+    await db.query('delete from profile_likes where (liker_id = $1 and liked_id = $2) or (liker_id = $2 and liked_id = $1)', [me, target])
+    res.status(201).json({ userId: target, blocked: true })
+  })
+
+  router.delete('/blocks/:userId', async (req, res) => {
+    await db.query(
+      `delete from connections where requester_id = $1 and recipient_id = $2 and status = 'blocked'`,
+      [req.user.id, uuidParam(req.params.userId, 'userId')],
+    )
+    res.status(204).end()
+  })
+
+  router.post('/reports', async (req, res) => {
+    const column = REPORT_TARGETS[req.body?.targetType]
+    if (!column) throw bad('targetType must be user, post or message.')
+    const targetId = uuidParam(req.body?.targetId, 'targetId')
+    const reason = text(req.body?.reason, 'Reason', { min: 5, max: 500 })
+    const details = req.body?.details == null || req.body.details === '' ? null : text(req.body.details, 'Details', { max: 1000 })
+    try {
+      const { rows } = await db.query(
+        `insert into reports (reporter_id, ${column}, reason, details) values ($1, $2, $3, $4) returning id, status, created_at`,
+        [req.user.id, targetId, reason, details],
+      )
+      res.status(201).json(rows[0])
+    } catch (err) {
+      throw translateDbError(err)
+    }
+  })
+
+  // ── Push notification tokens (the phone app registers its token) ───────
+  router.post('/push-tokens', async (req, res) => {
+    const token = text(req.body?.token, 'token', { max: 300 })
+    const platform = String(req.body?.platform || '')
+    if (!PUSH_PLATFORMS.has(platform)) throw bad('platform must be ios, android or web.')
+    await db.query(
+      `insert into push_tokens (user_id, token, platform, is_active) values ($1, $2, $3, true)
+       on conflict (token) do update set user_id = excluded.user_id, platform = excluded.platform,
+                                         is_active = true, updated_at = now()`,
+      [req.user.id, token, platform],
+    )
+    res.status(204).end()
+  })
+
+  router.delete('/push-tokens', async (req, res) => {
+    await db.query('update push_tokens set is_active = false, updated_at = now() where user_id = $1 and token = $2', [
+      req.user.id,
+      text(req.body?.token, 'token', { max: 300 }),
+    ])
+    res.status(204).end()
+  })
+
+  // ── Account deletion (App Store 5.1.1(v), Google Play account deletion) ─
+  // Deleting the Neon Auth user removes the member's sign-in and sessions,
+  // and the database cascades from there to their profile, messages, posts,
+  // likes, saved jobs, applications and notifications. Reports they filed are
+  // removed; reports about them keep the report but lose the link.
+  router.delete('/me', async (req, res) => {
+    if (req.body?.confirm !== 'DELETE') throw bad('Send {"confirm":"DELETE"} to delete your account.')
+    const me = req.user.id
+    if (storage?.deleteAvatars) {
+      try {
+        await storage.deleteAvatars(me)
+      } catch (err) {
+        console.error('[api] could not delete photos for a closed account:', err.message)
+      }
+    }
+    await db.transaction(async (tx) => {
+      const removed = await tx.query('delete from neon_auth."user" where id = $1', [me])
+      if (!removed.rowCount) await tx.query('delete from profiles where id = $1', [me])
+    })
+    lastSeenAt.delete(me)
     res.status(204).end()
   })
 

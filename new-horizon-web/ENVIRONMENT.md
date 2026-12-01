@@ -13,6 +13,7 @@ Copy [`.env.example`](./.env.example) to `.env`. Browser-safe values only:
 - `VITE_ADMIN_EMAILS`: hashed admin emails for `/admin`
 - `VITE_GOOGLE_OAUTH_CLIENT_ID`: public Google OAuth client id
 - `VITE_DEMO_MODE`: optional, `true` builds a preview with sample data and a demo login when `VITE_NEON_AUTH_URL` is empty. Never set it on the live site. Without Neon Auth settings and without this flag, a production build shows a "not set up yet" screen instead of a sign-in form.
+- `VITE_SUPPORT_EMAIL`: support address shown on `/privacy` and `/delete-account`
 
 Never put these in a `VITE_` variable:
 
@@ -26,6 +27,10 @@ Never put these in a `VITE_` variable:
 Copy [`.env.server.example`](./.env.server.example) to `.env.server` and keep
 it private. `server.js` refuses to start without `DATABASE_URL`,
 `NEON_AUTH_BASE_URL` and `NEON_AUTH_JWKS_URL`.
+
+`BLOCKED_TERMS` (optional) is a comma-separated list of words the server
+refuses in names, bios, posts and messages. Keep it in the server settings so
+the words stay out of the code.
 
 ## Running locally
 

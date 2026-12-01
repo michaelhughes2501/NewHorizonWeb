@@ -3827,6 +3827,28 @@ function ProfilePage({ user, setUser, onLogout, backendReady, demoMode, counts }
   const [credCurrent, setCredCurrent] = useState("");
   const [credSaving, setCredSaving] = useState(false);
   const [credMsg, setCredMsg] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteMsg, setDeleteMsg] = useState("");
+  const deleteAccount = async () => {
+    setDeleteMsg("");
+    if (!backendReady) {
+      setDeleteMsg("Account deletion needs the live service.");
+      return;
+    }
+    const ok = window.confirm(
+      "Delete your New Horizon account? Your profile, messages, posts, saved jobs and applications are removed for good. This can't be undone.",
+    );
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await ProfileService.deleteAccount();
+      onLogout();
+    } catch (e) {
+      setDeleteMsg(e?.message || "Your account could not be deleted. Please try again.");
+    } finally {
+      setDeleting(false);
+    }
+  };
   const setTab = (nextTab) => {
     setSaveErr("");
     _setTab(nextTab);
@@ -4421,9 +4443,15 @@ function ProfilePage({ user, setUser, onLogout, backendReady, demoMode, counts }
               </Btn>
             </div>
             <div style={{ paddingTop: 12, borderTop: `1px solid ${T.mist}` }}>
-              <div style={{ fontSize: 13, color: T.rose, cursor: "pointer" }}>
-                ⚠ Delete my account and all data
-              </div>
+              <button
+                type="button"
+                onClick={deleteAccount}
+                disabled={deleting}
+                style={{ fontSize: 13, color: T.rose, cursor: "pointer", background: "none", border: "none", padding: 0 }}
+              >
+                {deleting ? "Deleting your account…" : "⚠ Delete my account and all data"}
+              </button>
+              {deleteMsg && <p style={{ fontSize: 13, color: T.rose, marginTop: 8 }}>{deleteMsg}</p>}
             </div>
           </div>
         </div>

@@ -2,22 +2,29 @@
  * NEW HORIZON — Mobile App (iOS & Android)
  * React Native + Expo
  *
- * Self-contained demo: local mock data, no backend required.
- * To wire up the live backend, replace `mockDB` with Supabase calls
- * (@supabase/supabase-js) and `registerForPushNotifications` with
- * expo-notifications — the same schema the web apps use.
+ * Talks to the same New Horizon API as the website (new-horizon-web/server),
+ * with sign-in through Neon Auth. Set EXPO_PUBLIC_WEB_URL and
+ * EXPO_PUBLIC_NEON_AUTH_URL (see README.md) before building.
+ *
+ * Store requirements covered here: account deletion in the app (Profile),
+ * reporting members and messages, blocking members, and links to the
+ * privacy policy.
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView, FlatList,
   StyleSheet, Platform, StatusBar, Dimensions, Animated, KeyboardAvoidingView,
-  Alert, ActivityIndicator, Switch, Modal,
+  Alert, ActivityIndicator, Switch, Modal, Linking, RefreshControl,
   SafeAreaView,
 } from 'react-native';
+import { API_URL, AUTH_URL, BACKEND_READY, PRIVACY_URL, DELETE_INFO_URL } from './src/config';
+import { createAuth } from './src/auth';
+import { createApi } from './src/api';
 
 // ─── CONFIG ────────────────────────────────────────────────────────────────────
 const { width: W } = Dimensions.get('window');
+const MESSAGE_POLL_MS = 5000;
 
 // ─── DESIGN TOKENS ─────────────────────────────────────────────────────────────
 const T = {
@@ -36,54 +43,35 @@ const font = {
   body: Platform.OS === 'ios' ? 'System' : 'sans-serif',
 };
 
-// ─── DATABASE CLIENT (mock — swap for Supabase in production) ───────────────────
-const mockDB = {
-  async getUser(id) {
-    return { id, name: 'Marcus Johnson', avatar: 'MJ', age: 34, state: 'TX', bio: 'Construction worker and father of 2.', offense: 'Non-violent', releaseYear: 2022, interests: ['Cooking','Sports','Music'], connections: 12, verified: true };
-  },
-  async getCommunity(filters = {}) {
-    const users = [
-      { id:'u2', name:'Alicia Rivera', avatar:'AR', age:29, state:'GA', bio:'CNA. Believe in second chances.', interests:['Wellness','Reading'], online:true },
-      { id:'u3', name:'Devon Washington', avatar:'DW', age:42, state:'FL', bio:'Electrician. Mentor.', interests:['Faith','DIY'], online:false },
-      { id:'u4', name:'Keisha Monroe', avatar:'KM', age:31, state:'NY', bio:'Paralegal student.', interests:['Law','Advocacy'], online:true },
-      { id:'u5', name:'Tyrone Bell', avatar:'TB', age:38, state:'IL', bio:'Chef and small business owner.', interests:['Cooking','Business'], online:false },
-    ];
-    return filters.state ? users.filter(u => u.state === filters.state) : users;
-  },
-  async getJobs() {
-    return [
-      { id:'j1', title:'Warehouse Associate', company:'Amazon Logistics', location:'Dallas, TX', wage:'$18–$21/hr', type:'Full-time', logo:'📦', banTheBox:true, desc:'No background disqualification for non-violent offenses.' },
-      { id:'j2', title:'Electrician Apprentice', company:'City Electric Co.', location:'Orlando, FL', wage:'$22–$26/hr', type:'Full-time', logo:'⚡', banTheBox:false, desc:'Union job with full benefits.' },
-      { id:'j3', title:'Culinary Assistant', company:'Fresh Start Kitchens', location:'Atlanta, GA', wage:'$15–$17/hr', type:'Part-time', logo:'🍳', banTheBox:true, desc:'Founded by formerly incarcerated chefs.' },
-      { id:'j4', title:'Remote Data Entry', company:'RemoteWork Inc.', location:'Remote', wage:'$14–$16/hr', type:'Part-time', logo:'💻', banTheBox:true, desc:'Fully remote. Laptop provided.' },
-    ];
-  },
-  async getMessages(userId, peerId) {
-    return [
-      { id:'m1', from:peerId, text:"Hey! I saw you're in Texas too. How long have you been out?", time:'2:14 PM', read:true },
-      { id:'m2', from:userId, text:"About 2 years now. Still figuring things out but staying positive.", time:'2:18 PM', read:true },
-      { id:'m3', from:peerId, text:"That's the spirit! Have you checked out the job board? Found my current job there.", time:'2:20 PM', read:false },
-    ];
-  },
-  async getNotifications() {
-    return [
-      { id:'n1', type:'match', title:'New Connection!', body:'Alicia Rivera liked your profile', time:'5m ago', read:false, icon:'♥' },
-      { id:'n2', type:'message', title:'New Message', body:'Devon W. sent you a message', time:'1h ago', read:false, icon:'✉' },
-      { id:'n3', type:'job', title:'Job Match', body:'3 new jobs match your profile in TX', time:'3h ago', read:true, icon:'💼' },
-      { id:'n4', type:'resource', title:'New Resource', body:'New expungement guide posted for TX', time:'1d ago', read:true, icon:'📋' },
-    ];
-  },
+// ─── BACKEND ───────────────────────────────────────────────────────────────────
+const auth = createAuth({ authUrl: AUTH_URL });
+let signedOutHandler = () => {};
+const api = createApi({
+  baseUrl: API_URL,
+  getToken: () => auth.getToken(),
+  onSignedOut: () => signedOutHandler(),
+});
+
+const initialsOf = (name = '') =>
+  name.split(/\s+/).filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2) || '?';
+
+const timeOf = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const mins = Math.round((Date.now() - d.getTime()) / 60000);
+  if (mins < 1) return 'Now';
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 24 * 60) return `${Math.round(mins / 60)}h ago`;
+  return d.toLocaleDateString();
 };
 
-// ─── PUSH NOTIFICATIONS SETUP ──────────────────────────────────────────────────
-async function registerForPushNotifications() {
-  // In production with expo-notifications:
-  //   const { status } = await Notifications.requestPermissionsAsync();
-  //   if (status !== 'granted') return null;
-  //   const token = await Notifications.getExpoPushTokenAsync({ projectId: 'your-project-id' });
-  //   return token.data;
-  return 'ExponentPushToken[mock-token-12345]';
-}
+const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+
+const showError = (title, err) => Alert.alert(title, err?.message || 'Please try again.');
+
+const openLink = (url) => {
+  if (url) Linking.openURL(url).catch(() => Alert.alert('Could not open the page', url));
+};
 
 // ─── SHARED COMPONENTS ─────────────────────────────────────────────────────────
 const Avatar = ({ initials, size = 44, color = T.gold, online = false }) => (
@@ -104,10 +92,12 @@ const Avatar = ({ initials, size = 44, color = T.gold, online = false }) => (
   </View>
 );
 
-const GoldButton = ({ title, onPress, outline = false, loading = false, small = false }) => (
+const GoldButton = ({ title, onPress, outline = false, loading = false, small = false, disabled = false }) => (
   <TouchableOpacity
     onPress={onPress}
     activeOpacity={0.8}
+    disabled={disabled || loading}
+    accessibilityRole="button"
     style={{
       backgroundColor: outline ? 'transparent' : T.gold,
       borderWidth: outline ? 1.5 : 0,
@@ -119,6 +109,7 @@ const GoldButton = ({ title, onPress, outline = false, loading = false, small = 
       flexDirection: 'row',
       justifyContent: 'center',
       gap: 8,
+      opacity: disabled ? 0.5 : 1,
     }}
   >
     {loading && <ActivityIndicator color={outline ? T.gold : T.white} size="small" />}
@@ -138,8 +129,103 @@ const Card = ({ children, style = {} }) => (
   </View>
 );
 
+const Header = ({ title, subtitle, right }) => (
+  <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: T.mist, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+    <View style={{ flex: 1 }}>
+      <Text style={{ fontFamily: font.display, fontSize: 26, fontWeight: '300', color: T.charcoal }}>{title}</Text>
+      {subtitle ? <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }}>{subtitle}</Text> : null}
+    </View>
+    {right}
+  </View>
+);
+
+const Empty = ({ text }) => (
+  <Text style={{ textAlign: 'center', color: T.slate, marginTop: 40, paddingHorizontal: 30, lineHeight: 20 }}>{text}</Text>
+);
+
+const Loading = () => (
+  <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: T.ivory }}>
+    <ActivityIndicator color={T.gold} size="large" />
+  </View>
+);
+
+const MoreButton = ({ onPress, label = 'More options' }) => (
+  <TouchableOpacity onPress={onPress} accessibilityLabel={label} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ paddingHorizontal: 6 }}>
+    <Text style={{ fontSize: 20, color: T.slate }}>•••</Text>
+  </TouchableOpacity>
+);
+
+// ─── REPORT AND BLOCK ──────────────────────────────────────────────────────────
+const REPORT_REASONS = [
+  'Harassment or threats',
+  'Spam or a scam',
+  'Hate speech',
+  'Sexual or violent content',
+  'Pretending to be someone else',
+  'Something else',
+];
+
+// Report a member or a message. Reports go to New Horizon's moderators.
+function ReportSheet({ target, onClose, onBlock }) {
+  const [reason, setReason] = useState(null);
+  const [details, setDetails] = useState('');
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => { setReason(null); setDetails(''); }, [target]);
+
+  const submit = async () => {
+    if (!reason) return;
+    setSending(true);
+    try {
+      await api.report(target.type, target.id, reason, details.trim());
+      onClose();
+      Alert.alert(
+        'Thanks for telling us',
+        'Our moderators will review it. You can also block this member so they can’t reach you.',
+        target.userId
+          ? [{ text: 'Not now' }, { text: 'Block', style: 'destructive', onPress: () => onBlock(target.userId, target.name) }]
+          : [{ text: 'OK' }],
+      );
+    } catch (e) {
+      showError('The report was not sent', e);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Modal visible={!!target} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      {target && (
+        <SafeAreaView style={{ flex: 1, backgroundColor: T.white }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+            <Text style={{ fontFamily: font.display, fontSize: 22, fontWeight: '600' }}>
+              {target.type === 'message' ? 'Report message' : `Report ${target.name || 'member'}`}
+            </Text>
+            <TouchableOpacity onPress={onClose} accessibilityLabel="Close"><Text style={{ fontSize: 22, color: T.slate }}>×</Text></TouchableOpacity>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 10 }}>
+            <Text style={{ fontSize: 14, color: T.slate, marginBottom: 6 }}>What's wrong?</Text>
+            {REPORT_REASONS.map((r) => (
+              <TouchableOpacity key={r} onPress={() => setReason(r)} accessibilityRole="radio" accessibilityState={{ selected: reason === r }}
+                style={{ padding: 14, borderRadius: 10, borderWidth: 1, borderColor: reason === r ? T.gold : T.mist, backgroundColor: reason === r ? T.gold + '12' : T.white }}>
+                <Text style={{ fontSize: 15, color: T.charcoal }}>{r}</Text>
+              </TouchableOpacity>
+            ))}
+            <Text style={{ fontSize: 13, fontWeight: '600', marginTop: 10, color: T.charcoal }}>Anything else we should know? (optional)</Text>
+            <TextInput value={details} onChangeText={setDetails} multiline maxLength={1000} placeholder="Add details" placeholderTextColor={T.slate}
+              style={{ ...styles.input, height: 100 }} textAlignVertical="top" />
+            <View style={{ marginTop: 10 }}>
+              <GoldButton title="Send report" onPress={submit} loading={sending} disabled={!reason} />
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      )}
+    </Modal>
+  );
+}
+
 // ─── AUTH SCREEN ───────────────────────────────────────────────────────────────
-function AuthScreen({ onLogin }) {
+function AuthScreen({ onSignedIn }) {
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -150,32 +236,38 @@ function AuthScreen({ onLogin }) {
 
   useEffect(() => {
     Animated.timing(fadeAnim, { toValue: 1, duration: 700, useNativeDriver: true }).start();
-  }, []);
+  }, [fadeAnim]);
 
   const handleAuth = async () => {
-    setError(''); setLoading(true);
-    await new Promise(r => setTimeout(r, 900));
-    if (mode === 'login') {
-      if (email === 'demo@newhorizon.com' && password === 'demo123') {
-        const user = await mockDB.getUser('u1');
-        await registerForPushNotifications();
-        onLogin(user);
-      } else {
-        setError('Invalid credentials. Try demo@newhorizon.com / demo123');
-      }
-    } else {
-      if (!name || !email || !password) { setError('All fields are required.'); setLoading(false); return; }
-      const newUser = { id: 'u_new', name, avatar: name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2), age: '', state: '', bio: '', offense: 'Prefer not to say', interests: [], connections: 0 };
-      onLogin(newUser);
+    setError('');
+    if (!BACKEND_READY) { setError('This build is not connected to New Horizon yet.'); return; }
+    if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
+    if (mode === 'register') {
+      if (name.trim().length < 2) { setError('Enter your name (at least 2 letters).'); return; }
+      if (password.length < 8) { setError('Use a password of at least 8 characters.'); return; }
     }
-    setLoading(false);
+    setLoading(true);
+    try {
+      if (mode === 'login') {
+        await auth.signIn(email, password);
+        await onSignedIn();
+      } else {
+        const { signedIn } = await auth.signUp({ name, email, password });
+        if (signedIn) await onSignedIn();
+        else { setMode('login'); setError('Check your email to confirm your account, then sign in.'); }
+      }
+    } catch (e) {
+      setError(e?.message || 'Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: T.charcoal }}>
       <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
           <View style={{ backgroundColor: T.charcoal, paddingTop: 48, paddingBottom: 40, paddingHorizontal: 28, alignItems: 'center' }}>
             <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: T.gold, alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}>
               <Text style={{ color: T.white, fontSize: 24 }}>✦</Text>
@@ -193,22 +285,24 @@ function AuthScreen({ onLogin }) {
               {mode === 'login' ? 'Welcome Back' : 'Create Account'}
             </Text>
             <Text style={{ fontSize: 14, color: T.slate, marginBottom: 28 }}>
-              {mode === 'login' ? 'Sign in to continue your journey.' : 'Join thousands rebuilding with dignity.'}
+              {mode === 'login' ? 'Sign in to continue your journey.' : 'Join others rebuilding with dignity.'}
             </Text>
 
             {mode === 'register' && (
               <View style={{ marginBottom: 14 }}>
                 <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6, color: T.charcoal }}>Full Name</Text>
-                <TextInput value={name} onChangeText={setName} placeholder="Your full name" style={styles.input} placeholderTextColor={T.slate} />
+                <TextInput value={name} onChangeText={setName} placeholder="Your full name" autoComplete="name" textContentType="name" style={styles.input} placeholderTextColor={T.slate} />
               </View>
             )}
             <View style={{ marginBottom: 14 }}>
               <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6, color: T.charcoal }}>Email Address</Text>
-              <TextInput value={email} onChangeText={setEmail} placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" style={styles.input} placeholderTextColor={T.slate} />
+              <TextInput value={email} onChangeText={setEmail} placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" style={styles.input} placeholderTextColor={T.slate} />
             </View>
             <View style={{ marginBottom: 20 }}>
               <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6, color: T.charcoal }}>Password</Text>
-              <TextInput value={password} onChangeText={setPassword} placeholder="••••••••" secureTextEntry style={styles.input} placeholderTextColor={T.slate} />
+              <TextInput value={password} onChangeText={setPassword} placeholder="••••••••" secureTextEntry
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'} textContentType={mode === 'login' ? 'password' : 'newPassword'}
+                style={styles.input} placeholderTextColor={T.slate} />
             </View>
 
             {error ? (
@@ -219,10 +313,11 @@ function AuthScreen({ onLogin }) {
 
             <GoldButton title={mode === 'login' ? 'Sign In' : 'Create Account'} onPress={handleAuth} loading={loading} />
 
-            {mode === 'login' && (
-              <TouchableOpacity style={{ marginTop: 12, alignItems: 'center' }} onPress={() => { setEmail('demo@newhorizon.com'); setPassword('demo123'); }}>
-                <Text style={{ color: T.gold, fontSize: 13, fontWeight: '500' }}>Use demo account →</Text>
-              </TouchableOpacity>
+            {mode === 'register' && (
+              <Text style={{ fontSize: 12, color: T.slate, textAlign: 'center', marginTop: 12, lineHeight: 18 }}>
+                By creating an account you confirm you're 18 or older and agree to our{' '}
+                <Text style={{ color: T.gold, fontWeight: '600' }} onPress={() => openLink(PRIVACY_URL)}>privacy policy</Text>.
+              </Text>
             )}
 
             <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 24 }}>
@@ -235,7 +330,7 @@ function AuthScreen({ onLogin }) {
             <View style={{ backgroundColor: T.white, borderRadius: 10, padding: 14, marginTop: 20, flexDirection: 'row', gap: 10, borderWidth: 1, borderColor: T.mist }}>
               <Text style={{ fontSize: 16 }}>🔒</Text>
               <Text style={{ fontSize: 12, color: T.slate, flex: 1, lineHeight: 18 }}>
-                Your data is encrypted and never sold. Criminal history is never shown publicly.
+                Your data is never sold. Your offense category is never shown to other members.
               </Text>
             </View>
           </Animated.View>
@@ -246,8 +341,8 @@ function AuthScreen({ onLogin }) {
 }
 
 // ─── HOME / DASHBOARD TAB ──────────────────────────────────────────────────────
-function HomeTab({ user, onNavigate }) {
-  const [stats] = useState({ views: 142, connections: 12, jobs: 3, messages: 8 });
+function HomeTab({ user, onNavigate, counts }) {
+  const [posts, setPosts] = useState([]);
   const slideAnim = useRef(new Animated.Value(30)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
@@ -256,7 +351,11 @@ function HomeTab({ user, onNavigate }) {
       Animated.timing(slideAnim, { toValue: 0, duration: 500, useNativeDriver: true }),
       Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
     ]).start();
-  }, []);
+    api.posts().then(setPosts).catch(() => setPosts([]));
+  }, [slideAnim, fadeAnim]);
+
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   const quickActions = [
     { icon: '♡', label: 'Connect', tab: 'Connect', color: T.rose },
@@ -270,21 +369,21 @@ function HomeTab({ user, onNavigate }) {
       <View style={{ backgroundColor: T.charcoal, paddingTop: T.statusBar + 16, paddingBottom: 28, paddingHorizontal: 20 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <View>
-            <Text style={{ color: '#9A9AAA', fontSize: 13 }}>Good morning ✦</Text>
+            <Text style={{ color: '#9A9AAA', fontSize: 13 }}>{greeting} ✦</Text>
             <Text style={{ fontFamily: font.display, fontSize: 24, color: T.white, fontWeight: '300', marginTop: 2 }}>
               {user?.name?.split(' ')[0]}
             </Text>
           </View>
-          <Avatar initials={user?.avatar || '?'} size={40} />
+          <Avatar initials={user?.avatar || initialsOf(user?.name)} size={40} />
         </View>
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          {[['👁', stats.views, 'Views'], ['🤝', stats.connections, 'Friends'], ['✉', stats.messages, 'Messages']].map(([icon, val, lbl]) => (
-            <View key={lbl} style={{ flex: 1, backgroundColor: 'rgba(255,255,255,.08)', borderRadius: 12, padding: 12, alignItems: 'center' }}>
+          {[['✉', counts.messages, 'Unread messages', 'Messages'], ['🔔', counts.notifications, 'New alerts', 'Notifications']].map(([icon, val, lbl, tab]) => (
+            <TouchableOpacity key={lbl} onPress={() => onNavigate(tab)} style={{ flex: 1, backgroundColor: 'rgba(255,255,255,.08)', borderRadius: 12, padding: 12, alignItems: 'center' }}>
               <Text style={{ fontSize: 16 }}>{icon}</Text>
               <Text style={{ color: T.gold, fontSize: 20, fontWeight: '700', marginVertical: 2 }}>{val}</Text>
               <Text style={{ color: '#9A9AAA', fontSize: 11 }}>{lbl}</Text>
-            </View>
+            </TouchableOpacity>
           ))}
         </View>
       </View>
@@ -292,7 +391,7 @@ function HomeTab({ user, onNavigate }) {
       <Animated.View style={{ padding: 20, opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
         <Text style={{ fontSize: 16, fontWeight: '600', color: T.charcoal, marginBottom: 14 }}>Quick Actions</Text>
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 24 }}>
-          {quickActions.map(q => (
+          {quickActions.map((q) => (
             <TouchableOpacity key={q.tab} onPress={() => onNavigate(q.tab)} activeOpacity={0.7}
               style={{ flex: 1, backgroundColor: T.white, borderRadius: 14, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: T.mist }}>
               <Text style={{ fontSize: 22, marginBottom: 6 }}>{q.icon}</Text>
@@ -301,18 +400,17 @@ function HomeTab({ user, onNavigate }) {
           ))}
         </View>
 
-        <Text style={{ fontSize: 16, fontWeight: '600', color: T.charcoal, marginBottom: 14 }}>Community Activity</Text>
-        {[
-          { avatar:'KM', name:'Keisha M.', action:'posted a new legal guide', time:'2m', color:'#6B4A8A' },
-          { avatar:'AR', name:'Alicia R.', action:'shared a job listing', time:'1h', color:T.success },
-          { avatar:'TB', name:'Tyrone B.', action:'published a story', time:'3h', color:T.gold },
-        ].map((a, i) => (
-          <Card key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-            <Avatar initials={a.avatar} size={36} color={a.color} />
+        <Text style={{ fontSize: 16, fontWeight: '600', color: T.charcoal, marginBottom: 14 }}>From the community</Text>
+        {posts.length === 0 && <Text style={{ fontSize: 13, color: T.slate, marginBottom: 12 }}>No stories yet. Check back soon.</Text>}
+        {posts.slice(0, 5).map((p) => (
+          <Card key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+            <Avatar initials={initialsOf(p.author?.name)} size={36} color={T.slate} />
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 13 }}><Text style={{ fontWeight: '600' }}>{a.name}</Text> {a.action}</Text>
+              <Text style={{ fontSize: 13, color: T.charcoal }} numberOfLines={2}>
+                <Text style={{ fontWeight: '600' }}>{p.author?.name}</Text> · {p.title}
+              </Text>
             </View>
-            <Text style={{ fontSize: 11, color: T.slate }}>{a.time} ago</Text>
+            <Text style={{ fontSize: 11, color: T.slate }}>{timeOf(p.published_at || p.created_at)}</Text>
           </Card>
         ))}
 
@@ -328,30 +426,42 @@ function HomeTab({ user, onNavigate }) {
 }
 
 // ─── CONNECT TAB ───────────────────────────────────────────────────────────────
-function ConnectTab({ onMessage }) {
-  const [members, setMembers] = useState([]);
-  const [loading, setLoading] = useState(true);
+function ConnectTab({ user, onMessage, onSafety, refreshKey }) {
+  const [members, setMembers] = useState(null);
   const [liked, setLiked] = useState(new Set());
   const [stateFilter, setStateFilter] = useState('All');
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    mockDB.getCommunity().then(data => { setMembers(data); setLoading(false); });
-  }, []);
+  const load = useCallback(async () => {
+    try {
+      const [people, likes] = await Promise.all([api.community(stateFilter), api.likes()]);
+      setMembers(people);
+      setLiked(new Set(likes.filter((l) => l.user_a === user.id).map((l) => l.user_b)));
+    } catch (e) {
+      setMembers([]);
+      showError('Could not load the community', e);
+    }
+  }, [stateFilter, user.id]);
 
-  const toggleLike = (id) => {
-    setLiked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  useEffect(() => { load(); }, [load, refreshKey]);
+
+  const toggleLike = async (id) => {
+    const was = liked.has(id);
+    setLiked((prev) => { const n = new Set(prev); was ? n.delete(id) : n.add(id); return n; });
+    try {
+      if (was) await api.unlike(id); else await api.like(id);
+    } catch (e) {
+      setLiked((prev) => { const n = new Set(prev); was ? n.add(id) : n.delete(id); return n; });
+      showError('That did not save', e);
+    }
   };
-
-  const filtered = stateFilter === 'All' ? members : members.filter(m => m.state === stateFilter);
-
-  if (loading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={T.gold} size="large" /></View>;
 
   return (
     <View style={{ flex: 1, backgroundColor: T.ivory }}>
       <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: T.mist }}>
         <Text style={{ fontFamily: font.display, fontSize: 26, fontWeight: '300', color: T.charcoal }}>Connect</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
-          {['All', 'TX', 'GA', 'FL', 'NY', 'IL', 'CA'].map(s => (
+          {['All', 'CO', 'TX', 'GA', 'FL', 'NY', 'IL', 'CA'].map((s) => (
             <TouchableOpacity key={s} onPress={() => setStateFilter(s)}
               style={{ backgroundColor: stateFilter === s ? T.gold : T.ivory, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 20, marginRight: 8, borderWidth: 1, borderColor: stateFilter === s ? T.gold : T.mist }}>
               <Text style={{ color: stateFilter === s ? T.white : T.slate, fontSize: 13, fontWeight: stateFilter === s ? '600' : '400' }}>
@@ -362,106 +472,130 @@ function ConnectTab({ onMessage }) {
         </ScrollView>
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={i => i.id}
-        contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
-        renderItem={({ item: u }) => (
-          <Card style={{ marginBottom: 14 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-              <Avatar initials={u.avatar} size={46} online={u.online} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontWeight: '600', fontSize: 16, color: T.charcoal }}>{u.name}</Text>
-                <Text style={{ fontSize: 12, color: T.slate }}>{u.age} · {u.state} · {u.online ? '🟢 Online' : 'Offline'}</Text>
+      {members === null ? <Loading /> : (
+        <FlatList
+          data={members}
+          keyExtractor={(i) => i.id}
+          contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={T.gold} />}
+          ListEmptyComponent={<Empty text="No members to show here yet." />}
+          renderItem={({ item: u }) => (
+            <Card style={{ marginBottom: 14 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                <Avatar initials={u.avatar || initialsOf(u.name)} size={46} online={u.online} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '600', fontSize: 16, color: T.charcoal }}>{u.name}</Text>
+                  <Text style={{ fontSize: 12, color: T.slate }}>
+                    {[u.age, u.state, u.online ? '🟢 Online' : null].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+                <MoreButton label={`Options for ${u.name}`} onPress={() => onSafety({ userId: u.id, name: u.name })} />
               </View>
-            </View>
-            <Text style={{ fontSize: 14, color: T.slate, lineHeight: 20, marginBottom: 12 }}>{u.bio}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
-              {u.interests.map(tag => <Badge key={tag} label={tag} />)}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <GoldButton title="Message" onPress={() => onMessage(u)} small />
-              <TouchableOpacity onPress={() => toggleLike(u.id)} style={{ flex: 1, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: liked.has(u.id) ? T.rose : T.mist, backgroundColor: liked.has(u.id) ? T.roseL : T.white, alignItems: 'center' }}>
-                <Text style={{ color: liked.has(u.id) ? T.rose : T.slate, fontSize: 14 }}>{liked.has(u.id) ? '♥ Liked' : '♡ Like'}</Text>
-              </TouchableOpacity>
-            </View>
-          </Card>
-        )}
-      />
+              {u.bio ? <Text style={{ fontSize: 14, color: T.slate, lineHeight: 20, marginBottom: 12 }}>{u.bio}</Text> : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+                {(u.interests || []).map((tag) => <Badge key={tag} label={tag} />)}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <GoldButton title="Message" onPress={() => onMessage({ id: u.id, name: u.name, avatar: u.avatar, online: u.online })} small />
+                <TouchableOpacity onPress={() => toggleLike(u.id)} style={{ flex: 1, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: liked.has(u.id) ? T.rose : T.mist, backgroundColor: liked.has(u.id) ? T.roseL : T.white, alignItems: 'center' }}>
+                  <Text style={{ color: liked.has(u.id) ? T.rose : T.slate, fontSize: 14 }}>{liked.has(u.id) ? '♥ Liked' : '♡ Like'}</Text>
+                </TouchableOpacity>
+              </View>
+            </Card>
+          )}
+        />
+      )}
     </View>
   );
 }
 
 // ─── MESSAGES TAB ──────────────────────────────────────────────────────────────
-function MessagesTab({ user, initialPeer }) {
+function MessagesTab({ user, initialPeer, onSafety, onReport, refreshKey, onRead }) {
   const [activePeer, setActivePeer] = useState(initialPeer || null);
+  const [conversations, setConversations] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  const [typing, setTyping] = useState(false);
+  const [sending, setSending] = useState(false);
   const scrollRef = useRef(null);
-  const peers = [
-    { id:'u2', name:'Alicia Rivera', avatar:'AR', online:true, preview:'That job board is great!' },
-    { id:'u3', name:'Devon Washington', avatar:'DW', online:false, preview:'Stay strong brother.' },
-    { id:'u4', name:'Keisha Monroe', avatar:'KM', online:true, preview:'Check this legal resource.' },
-  ];
 
+  useEffect(() => { if (initialPeer) setActivePeer(initialPeer); }, [initialPeer]);
+
+  const loadConversations = useCallback(() => {
+    api.conversations().then(setConversations).catch(() => setConversations([]));
+  }, []);
+
+  useEffect(() => { if (!activePeer) loadConversations(); }, [activePeer, loadConversations, refreshKey]);
+
+  // Poll the open conversation so new messages show up while it's on screen.
   useEffect(() => {
-    if (activePeer) {
-      mockDB.getMessages(user.id, activePeer.id).then(setMessages);
-    }
-  }, [activePeer]);
+    if (!activePeer) return undefined;
+    let alive = true;
+    const load = () => api.thread(activePeer.id).then((m) => { if (alive) { setMessages(m); onRead(); } }).catch(() => {});
+    setMessages([]);
+    load();
+    const timer = setInterval(load, MESSAGE_POLL_MS);
+    return () => { alive = false; clearInterval(timer); };
+  }, [activePeer, refreshKey, onRead]);
 
-  const send = () => {
-    if (!input.trim()) return;
-    const msg = { id: Date.now().toString(), from: user.id, text: input, time: 'Now', read: false };
-    setMessages(prev => [...prev, msg]);
-    setInput('');
-    setTyping(true);
-    setTimeout(() => {
-      setTyping(false);
-      const replies = ["That's great to hear! 🙏", "Keep going, you've got this.", "Let me know if I can help."];
-      setMessages(prev => [...prev, { id: Date.now().toString(), from: activePeer.id, text: replies[Math.floor(Math.random() * replies.length)], time: 'Now', read: false }]);
-    }, 1400);
+  const send = async () => {
+    const text = input.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      const msg = await api.send(activePeer.id, text);
+      setMessages((prev) => [...prev, msg]);
+      setInput('');
+    } catch (e) {
+      showError('Your message was not sent', e);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const reportMessage = (m) => {
+    if (m.sender_id === user.id) return;
+    Alert.alert('Report this message?', m.content.slice(0, 120), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Report', style: 'destructive', onPress: () => onReport({ type: 'message', id: m.id, userId: m.sender_id, name: activePeer.name }) },
+    ]);
   };
 
   if (activePeer) return (
     <View style={{ flex: 1, backgroundColor: T.ivory }}>
       <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: T.mist, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <TouchableOpacity onPress={() => setActivePeer(null)}>
+        <TouchableOpacity onPress={() => setActivePeer(null)} accessibilityLabel="Back to conversations">
           <Text style={{ fontSize: 22, color: T.gold }}>←</Text>
         </TouchableOpacity>
-        <Avatar initials={activePeer.avatar} size={36} online={activePeer.online} />
+        <Avatar initials={activePeer.avatar || initialsOf(activePeer.name)} size={36} online={activePeer.online} />
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '600', fontSize: 15 }}>{activePeer.name}</Text>
-          <Text style={{ fontSize: 12, color: activePeer.online ? T.success : T.slate }}>{activePeer.online ? '● Online' : 'Offline'}</Text>
+          {activePeer.online ? <Text style={{ fontSize: 12, color: T.success }}>● Online</Text> : null}
         </View>
+        <MoreButton label={`Options for ${activePeer.name}`} onPress={() => onSafety({ userId: activePeer.id, name: activePeer.name, onBlocked: () => setActivePeer(null) })} />
       </View>
 
-      <FlatList ref={scrollRef} data={messages} keyExtractor={m => m.id}
+      <FlatList ref={scrollRef} data={messages} keyExtractor={(m) => m.id}
         contentContainerStyle={{ padding: 16, gap: 10 }}
         onContentSizeChange={() => scrollRef.current?.scrollToEnd()}
-        renderItem={({ item: m }) => (
-          <View style={{ flexDirection: 'row', justifyContent: m.from === user.id ? 'flex-end' : 'flex-start', marginBottom: 6 }}>
-            <View style={{ backgroundColor: m.from === user.id ? T.gold : T.white, padding: 12, borderRadius: 18, borderBottomRightRadius: m.from === user.id ? 4 : 18, borderBottomLeftRadius: m.from === user.id ? 18 : 4, maxWidth: W * 0.7, borderWidth: m.from === user.id ? 0 : 1, borderColor: T.mist }}>
-              <Text style={{ color: m.from === user.id ? T.white : T.charcoal, fontSize: 14, lineHeight: 20 }}>{m.text}</Text>
-              <Text style={{ fontSize: 10, color: m.from === user.id ? 'rgba(255,255,255,.7)' : T.slate, marginTop: 4, textAlign: 'right' }}>{m.time}</Text>
-            </View>
-          </View>
-        )}
-        ListFooterComponent={typing ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
-            <Avatar initials={activePeer.avatar} size={24} />
-            <View style={{ backgroundColor: T.white, padding: 10, borderRadius: 14, borderWidth: 1, borderColor: T.mist }}>
-              <Text style={{ color: T.slate, fontSize: 12 }}>typing...</Text>
-            </View>
-          </View>
-        ) : null}
+        ListEmptyComponent={<Empty text={`Say hello to ${activePeer.name}. Be kind; members can report or block anyone.`} />}
+        renderItem={({ item: m }) => {
+          const mine = m.sender_id === user.id;
+          return (
+            <TouchableOpacity activeOpacity={1} onLongPress={() => reportMessage(m)} delayLongPress={400}
+              style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', marginBottom: 6 }}>
+              <View style={{ backgroundColor: mine ? T.gold : T.white, padding: 12, borderRadius: 18, borderBottomRightRadius: mine ? 4 : 18, borderBottomLeftRadius: mine ? 18 : 4, maxWidth: W * 0.7, borderWidth: mine ? 0 : 1, borderColor: T.mist }}>
+                <Text style={{ color: mine ? T.white : T.charcoal, fontSize: 14, lineHeight: 20 }}>{m.content}</Text>
+                <Text style={{ fontSize: 10, color: mine ? 'rgba(255,255,255,.7)' : T.slate, marginTop: 4, textAlign: 'right' }}>{clockOf(m.created_at)}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        }}
       />
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={{ flexDirection: 'row', padding: 12, backgroundColor: T.white, borderTopWidth: 1, borderTopColor: T.mist, gap: 10, alignItems: 'flex-end' }}>
-          <TextInput value={input} onChangeText={setInput} placeholder="Write a message..." multiline style={{ ...styles.input, flex: 1, maxHeight: 100 }} placeholderTextColor={T.slate} />
-          <TouchableOpacity onPress={send} style={{ backgroundColor: T.gold, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
+          <TextInput value={input} onChangeText={setInput} placeholder="Write a message..." multiline maxLength={2000} style={{ ...styles.input, flex: 1, maxHeight: 100 }} placeholderTextColor={T.slate} />
+          <TouchableOpacity onPress={send} disabled={sending} accessibilityLabel="Send message" style={{ backgroundColor: T.gold, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', opacity: sending ? 0.6 : 1 }}>
             <Text style={{ color: T.white, fontSize: 16 }}>↑</Text>
           </TouchableOpacity>
         </View>
@@ -471,109 +605,127 @@ function MessagesTab({ user, initialPeer }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: T.ivory }}>
-      <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: T.mist }}>
-        <Text style={{ fontFamily: font.display, fontSize: 26, fontWeight: '300', color: T.charcoal }}>Messages</Text>
-      </View>
-      <FlatList data={peers} keyExtractor={p => p.id} contentContainerStyle={{ paddingBottom: T.tabBar + 20 }}
-        renderItem={({ item: p }) => (
-          <TouchableOpacity onPress={() => setActivePeer(p)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, backgroundColor: T.white, borderBottomWidth: 1, borderBottomColor: T.mist }}>
-            <Avatar initials={p.avatar} size={44} online={p.online} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: '600', fontSize: 15, color: T.charcoal }}>{p.name}</Text>
-              <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }} numberOfLines={1}>{p.preview}</Text>
-            </View>
-            <Text style={{ color: T.gold, fontSize: 16 }}>›</Text>
-          </TouchableOpacity>
-        )}
-      />
+      <Header title="Messages" />
+      {conversations === null ? <Loading /> : (
+        <FlatList data={conversations} keyExtractor={(c) => c.id} contentContainerStyle={{ paddingBottom: T.tabBar + 20 }}
+          ListEmptyComponent={<Empty text="No messages yet. Find someone on the Connect tab and say hello." />}
+          renderItem={({ item: c }) => (
+            <TouchableOpacity onPress={() => setActivePeer({ id: c.partner.id, name: c.partner.name, avatar: c.partner.avatar })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, backgroundColor: T.white, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+              <Avatar initials={c.partner.avatar || initialsOf(c.partner.name)} size={44} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: '600', fontSize: 15, color: T.charcoal }}>{c.partner.name}</Text>
+                <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }} numberOfLines={1}>{c.content}</Text>
+              </View>
+              {c.unread > 0 ? <Badge label={String(c.unread)} color={T.rose} /> : <Text style={{ color: T.gold, fontSize: 16 }}>›</Text>}
+            </TouchableOpacity>
+          )}
+        />
+      )}
     </View>
   );
 }
 
 // ─── JOBS TAB ──────────────────────────────────────────────────────────────────
-function JobsTab({ user }) {
-  const [jobs, setJobs] = useState([]);
-  const [loading, setLoading] = useState(true);
+function JobsTab() {
+  const [jobs, setJobs] = useState(null);
   const [saved, setSaved] = useState(new Set());
   const [applied, setApplied] = useState(new Set());
-  const [applying, setApplying] = useState(null);
+  const [applying, setApplying] = useState(false);
   const [selectedJob, setSelectedJob] = useState(null);
+  const [intro, setIntro] = useState('');
 
-  useEffect(() => { mockDB.getJobs().then(data => { setJobs(data); setLoading(false); }); }, []);
+  useEffect(() => {
+    Promise.all([api.jobs(), api.savedJobs(), api.applications()])
+      .then(([j, s, a]) => {
+        setJobs(j);
+        setSaved(new Set(s.map((x) => x.job_id)));
+        setApplied(new Set(a.map((x) => x.job_id)));
+      })
+      .catch((e) => { setJobs([]); showError('Could not load jobs', e); });
+  }, []);
 
-  const applyToJob = async (job) => {
-    setApplying(job.id);
-    await new Promise(r => setTimeout(r, 1200));
-    setApplied(prev => new Set([...prev, job.id]));
-    setApplying(null);
-    setSelectedJob(null);
-    Alert.alert('Application Sent! ✓', `Your application was sent to ${job.company}. They'll be in touch soon.`);
+  const toggleSave = async (id) => {
+    const was = saved.has(id);
+    setSaved((p) => { const n = new Set(p); was ? n.delete(id) : n.add(id); return n; });
+    try {
+      if (was) await api.unsaveJob(id); else await api.saveJob(id);
+    } catch (e) {
+      setSaved((p) => { const n = new Set(p); was ? n.add(id) : n.delete(id); return n; });
+      showError('That did not save', e);
+    }
   };
 
-  if (loading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={T.gold} /></View>;
+  const applyToJob = async (job) => {
+    setApplying(true);
+    try {
+      await api.apply(job.id, intro);
+      setApplied((prev) => new Set([...prev, job.id]));
+      setSelectedJob(null);
+      setIntro('');
+      Alert.alert('Application sent', `Your application for ${job.title} at ${job.company} was sent.`);
+    } catch (e) {
+      showError('Your application was not sent', e);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  if (jobs === null) return <Loading />;
 
   return (
     <View style={{ flex: 1, backgroundColor: T.ivory }}>
-      <Modal visible={!!selectedJob} animationType="slide" presentationStyle="pageSheet">
+      <Modal visible={!!selectedJob} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSelectedJob(null)}>
         {selectedJob && (
           <SafeAreaView style={{ flex: 1, backgroundColor: T.white }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: T.mist }}>
               <Text style={{ fontFamily: font.display, fontSize: 22, fontWeight: '600' }}>Apply Now</Text>
-              <TouchableOpacity onPress={() => setSelectedJob(null)}><Text style={{ fontSize: 22, color: T.slate }}>×</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setSelectedJob(null)} accessibilityLabel="Close"><Text style={{ fontSize: 22, color: T.slate }}>×</Text></TouchableOpacity>
             </View>
             <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
               <View style={{ backgroundColor: T.ivory, borderRadius: 12, padding: 16, flexDirection: 'row', gap: 12, marginBottom: 8 }}>
-                <Text style={{ fontSize: 28 }}>{selectedJob.logo}</Text>
-                <View>
+                <Text style={{ fontSize: 28 }}>{selectedJob.logo || '💼'}</Text>
+                <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '600', fontSize: 16 }}>{selectedJob.title}</Text>
-                  <Text style={{ color: T.slate, fontSize: 13 }}>{selectedJob.company} · {selectedJob.wage}</Text>
+                  <Text style={{ color: T.slate, fontSize: 13 }}>{[selectedJob.company, selectedJob.wage].filter(Boolean).join(' · ')}</Text>
                 </View>
               </View>
-              {['Full Name', 'Email Address', 'Phone Number'].map(lbl => (
-                <View key={lbl}>
-                  <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6, color: T.charcoal }}>{lbl}</Text>
-                  <TextInput placeholder={lbl} defaultValue={lbl === 'Full Name' ? user?.name : ''} style={styles.input} placeholderTextColor={T.slate} />
-                </View>
-              ))}
               <View>
-                <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Brief Introduction</Text>
-                <TextInput placeholder="Why you're a great fit..." multiline numberOfLines={4} style={{ ...styles.input, height: 100 }} placeholderTextColor={T.slate} textAlignVertical="top" />
+                <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Brief introduction (optional)</Text>
+                <TextInput value={intro} onChangeText={setIntro} placeholder="Why you're a great fit..." multiline maxLength={1000} style={{ ...styles.input, height: 120 }} placeholderTextColor={T.slate} textAlignVertical="top" />
               </View>
               <View style={{ backgroundColor: T.infoL, padding: 12, borderRadius: 10 }}>
-                <Text style={{ fontSize: 12, color: T.info, lineHeight: 18 }}>ℹ Felony history is disclosed per your privacy settings. This employer is felony-friendly.</Text>
+                <Text style={{ fontSize: 12, color: T.info, lineHeight: 18 }}>ℹ Your application is sent with your New Horizon profile. Your offense category is not included.</Text>
               </View>
-              <GoldButton title={applied.has(selectedJob.id) ? 'Already Applied ✓' : 'Submit Application'} onPress={() => applyToJob(selectedJob)} loading={applying === selectedJob.id} />
+              <GoldButton title={applied.has(selectedJob.id) ? 'Already Applied ✓' : 'Submit Application'} onPress={() => applyToJob(selectedJob)} loading={applying} disabled={applied.has(selectedJob.id)} />
             </ScrollView>
           </SafeAreaView>
         )}
       </Modal>
 
-      <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: T.mist }}>
-        <Text style={{ fontFamily: font.display, fontSize: 26, fontWeight: '300', color: T.charcoal }}>Jobs</Text>
-        <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }}>Felony-friendly employers, every listing.</Text>
-      </View>
+      <Header title="Jobs" subtitle="Fair-chance employers first." />
 
-      <FlatList data={jobs} keyExtractor={j => j.id} contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
+      <FlatList data={jobs} keyExtractor={(j) => j.id} contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
+        ListEmptyComponent={<Empty text="No open jobs right now. New listings are added often." />}
         renderItem={({ item: j }) => (
           <Card style={{ marginBottom: 14 }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 10 }}>
               <View style={{ width: 44, height: 44, backgroundColor: T.ivory, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: T.mist }}>
-                <Text style={{ fontSize: 22 }}>{j.logo}</Text>
+                <Text style={{ fontSize: 22 }}>{j.logo || '💼'}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <Text style={{ fontWeight: '700', fontSize: 15, color: T.charcoal }}>{j.title}</Text>
-                  {j.banTheBox && <Badge label="Ban the Box ✓" color={T.success} />}
+                  {j.felony_friendly && <Badge label="Fair chance ✓" color={T.success} />}
                   {applied.has(j.id) && <Badge label="✓ Applied" color={T.success} />}
                 </View>
-                <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }}>{j.company} · {j.location}</Text>
+                <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }}>{[j.company, j.location].filter(Boolean).join(' · ')}</Text>
               </View>
             </View>
-            <Text style={{ fontSize: 13, color: T.slate, lineHeight: 19, marginBottom: 12 }}>{j.desc}</Text>
+            {j.description ? <Text style={{ fontSize: 13, color: T.slate, lineHeight: 19, marginBottom: 12 }} numberOfLines={4}>{j.description}</Text> : null}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={{ fontWeight: '700', fontSize: 16, color: T.charcoal }}>{j.wage}</Text>
+              <Text style={{ fontWeight: '700', fontSize: 16, color: T.charcoal }}>{j.wage || ''}</Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity onPress={() => setSaved(p => { const n = new Set(p); n.has(j.id) ? n.delete(j.id) : n.add(j.id); return n; })}
+                <TouchableOpacity onPress={() => toggleSave(j.id)} accessibilityLabel={saved.has(j.id) ? 'Unsave job' : 'Save job'}
                   style={{ width: 36, height: 36, borderRadius: 8, borderWidth: 1, borderColor: saved.has(j.id) ? T.gold : T.mist, backgroundColor: saved.has(j.id) ? T.gold + '15' : T.white, alignItems: 'center', justifyContent: 'center' }}>
                   <Text style={{ color: saved.has(j.id) ? T.gold : T.slate }}>{saved.has(j.id) ? '★' : '☆'}</Text>
                 </TouchableOpacity>
@@ -588,40 +740,46 @@ function JobsTab({ user }) {
 }
 
 // ─── NOTIFICATIONS TAB ─────────────────────────────────────────────────────────
-function NotificationsTab({ user }) {
-  const [notifs, setNotifs] = useState([]);
-  const [loading, setLoading] = useState(true);
+function NotificationsTab({ onChanged }) {
+  const [notifs, setNotifs] = useState(null);
 
-  useEffect(() => { mockDB.getNotifications(user.id).then(data => { setNotifs(data); setLoading(false); }); }, []);
+  useEffect(() => { api.notifications().then(setNotifs).catch(() => setNotifs([])); }, []);
 
-  const markRead = (id) => setNotifs(p => p.map(n => n.id === id ? { ...n, read: true } : n));
-  const markAllRead = () => setNotifs(p => p.map(n => ({ ...n, read: true })));
-  const unread = notifs.filter(n => !n.read).length;
+  const markRead = async (id) => {
+    setNotifs((p) => p.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    await api.readNotification(id).catch(() => {});
+    onChanged();
+  };
+  const markAllRead = async () => {
+    setNotifs((p) => p.map((n) => ({ ...n, read: true })));
+    await api.readAllNotifications().catch(() => {});
+    onChanged();
+  };
+  const unread = (notifs || []).filter((n) => !n.read).length;
 
   const typeColors = { match: T.rose, message: T.info, job: T.success, resource: T.gold };
+  const typeIcons = { match: '♥', message: '✉', job: '💼', resource: '📋', system: 'ℹ', security: '🔒', admin: '★' };
 
   return (
     <View style={{ flex: 1, backgroundColor: T.ivory }}>
-      <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: T.mist, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-        <View>
-          <Text style={{ fontFamily: font.display, fontSize: 26, fontWeight: '300', color: T.charcoal }}>Notifications</Text>
-          {unread > 0 && <Text style={{ fontSize: 13, color: T.gold, marginTop: 2 }}>{unread} unread</Text>}
-        </View>
-        {unread > 0 && <TouchableOpacity onPress={markAllRead}><Text style={{ fontSize: 13, color: T.gold, fontWeight: '500' }}>Mark all read</Text></TouchableOpacity>}
-      </View>
-
-      {loading ? <ActivityIndicator color={T.gold} style={{ marginTop: 40 }} /> : (
-        <FlatList data={notifs} keyExtractor={n => n.id} contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
+      <Header
+        title="Notifications"
+        subtitle={unread > 0 ? `${unread} unread` : undefined}
+        right={unread > 0 ? <TouchableOpacity onPress={markAllRead}><Text style={{ fontSize: 13, color: T.gold, fontWeight: '500' }}>Mark all read</Text></TouchableOpacity> : null}
+      />
+      {notifs === null ? <Loading /> : (
+        <FlatList data={notifs} keyExtractor={(n) => n.id} contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
+          ListEmptyComponent={<Empty text="You're all caught up." />}
           renderItem={({ item: n }) => (
-            <TouchableOpacity onPress={() => markRead(n.id)} activeOpacity={0.8}>
+            <TouchableOpacity onPress={() => !n.read && markRead(n.id)} activeOpacity={0.8}>
               <View style={{ backgroundColor: n.read ? T.white : T.gold + '08', borderRadius: 14, borderWidth: 1, borderColor: n.read ? T.mist : T.gold + '30', padding: 16, marginBottom: 10, flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
                 <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: (typeColors[n.type] || T.gold) + '18', alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ fontSize: 18 }}>{n.icon}</Text>
+                  <Text style={{ fontSize: 18 }}>{typeIcons[n.type] || '🔔'}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '600', fontSize: 14, color: T.charcoal, marginBottom: 2 }}>{n.title}</Text>
-                  <Text style={{ fontSize: 13, color: T.slate, lineHeight: 18 }}>{n.body}</Text>
-                  <Text style={{ fontSize: 11, color: T.slate, marginTop: 6 }}>{n.time}</Text>
+                  {n.body ? <Text style={{ fontSize: 13, color: T.slate, lineHeight: 18 }}>{n.body}</Text> : null}
+                  <Text style={{ fontSize: 11, color: T.slate, marginTop: 6 }}>{timeOf(n.created_at)}</Text>
                 </View>
                 {!n.read && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: T.gold, marginTop: 4 }} />}
               </View>
@@ -634,46 +792,100 @@ function NotificationsTab({ user }) {
 }
 
 // ─── PROFILE TAB ───────────────────────────────────────────────────────────────
-function ProfileTab({ user, setUser, onLogout }) {
+function ProfileTab({ user, setUser, onLogout, onAccountDeleted, refreshKey }) {
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ bio: user?.bio || '', state: user?.state || '', interests: user?.interests?.join(', ') || '' });
-  const [notifications, setNotifications] = useState(true);
-  const [publicProfile, setPublicProfile] = useState(true);
+  const [form, setForm] = useState({ bio: '', state: '', interests: '' });
   const [saving, setSaving] = useState(false);
+  const [blocked, setBlocked] = useState([]);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => { api.blocks().then(setBlocked).catch(() => setBlocked([])); }, [refreshKey]);
+
+  const startEdit = () => {
+    setForm({ bio: user?.bio || '', state: user?.state || '', interests: (user?.interests || []).join(', ') });
+    setEditing(true);
+  };
 
   const save = async () => {
     setSaving(true);
-    await new Promise(r => setTimeout(r, 800));
-    setUser(prev => ({ ...prev, ...form, interests: form.interests.split(',').map(i => i.trim()).filter(Boolean) }));
-    setSaving(false);
-    setEditing(false);
-    Alert.alert('Profile Updated', 'Your changes have been saved.');
+    try {
+      const updated = await api.updateMe({
+        bio: form.bio.trim(),
+        state: form.state.trim().toUpperCase(),
+        interests: form.interests.split(',').map((i) => i.trim()).filter(Boolean),
+      });
+      setUser(updated);
+      setEditing(false);
+    } catch (e) {
+      showError('Your changes were not saved', e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggle = async (key, value) => {
+    const before = user[key];
+    setUser({ ...user, [key]: value });
+    try {
+      setUser(await api.updateMe({ [key]: value }));
+    } catch (e) {
+      setUser({ ...user, [key]: before });
+      showError('That setting was not saved', e);
+    }
+  };
+
+  const unblock = async (b) => {
+    try {
+      await api.unblock(b.id);
+      setBlocked((p) => p.filter((x) => x.id !== b.id));
+    } catch (e) {
+      showError('Could not unblock', e);
+    }
+  };
+
+  const confirmDelete = () => {
+    Alert.alert(
+      'Delete your account?',
+      'Your profile, photos, messages, posts, saved jobs and applications are removed for good. This can’t be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await api.deleteAccount();
+              await auth.signOut().catch(() => {});
+              onAccountDeleted();
+            } catch (e) {
+              setDeleting(false);
+              showError('Your account was not deleted', e);
+            }
+          },
+        },
+      ],
+    );
   };
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: T.ivory }} contentContainerStyle={{ paddingBottom: T.tabBar + 20 }}>
       <View style={{ backgroundColor: T.charcoal, paddingTop: T.statusBar + 16, paddingBottom: 32, paddingHorizontal: 20, alignItems: 'center' }}>
-        <Avatar initials={user?.avatar || '?'} size={72} />
+        <Avatar initials={user?.avatar || initialsOf(user?.name)} size={72} />
         <Text style={{ fontFamily: font.display, fontSize: 24, color: T.white, fontWeight: '300', marginTop: 12 }}>{user?.name}</Text>
-        <Text style={{ fontSize: 13, color: '#9A9AAA', marginTop: 4 }}>{[user?.state, user?.offense].filter(Boolean).join(' · ')}</Text>
-        <View style={{ flexDirection: 'row', gap: 32, marginTop: 20 }}>
-          {[['12', 'Connections'], ['3', 'Applied'], ['47', 'Messages']].map(([n, l]) => (
-            <View key={l} style={{ alignItems: 'center' }}>
-              <Text style={{ color: T.gold, fontSize: 22, fontWeight: '700', fontFamily: font.display }}>{n}</Text>
-              <Text style={{ color: '#9A9AAA', fontSize: 11, marginTop: 2 }}>{l}</Text>
-            </View>
-          ))}
-        </View>
+        <Text style={{ fontSize: 13, color: '#9A9AAA', marginTop: 4 }}>{[user?.state, user?.email].filter(Boolean).join(' · ')}</Text>
       </View>
 
       <View style={{ padding: 20 }}>
         {editing ? (
           <Card>
             <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600', marginBottom: 16 }}>Edit Profile</Text>
-            {[['Bio', 'bio', true], ['State', 'state', false], ['Interests', 'interests', false]].map(([lbl, key, multi]) => (
+            {[['Bio', 'bio', true, 500], ['State (two letters, like CO)', 'state', false, 5], ['Interests (comma separated)', 'interests', false, 300]].map(([lbl, key, multi, max]) => (
               <View key={key} style={{ marginBottom: 14 }}>
                 <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6 }}>{lbl}</Text>
-                <TextInput value={form[key]} onChangeText={v => setForm(p => ({ ...p, [key]: v }))} multiline={multi} numberOfLines={multi ? 3 : 1} style={{ ...styles.input, height: multi ? 80 : 44 }} placeholderTextColor={T.slate} textAlignVertical={multi ? 'top' : 'center'} />
+                <TextInput value={form[key]} onChangeText={(v) => setForm((p) => ({ ...p, [key]: v }))} multiline={multi} maxLength={max}
+                  autoCapitalize={key === 'state' ? 'characters' : 'sentences'}
+                  style={{ ...styles.input, height: multi ? 80 : 44 }} placeholderTextColor={T.slate} textAlignVertical={multi ? 'top' : 'center'} />
               </View>
             ))}
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -687,32 +899,56 @@ function ProfileTab({ user, setUser, onLogout }) {
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600' }}>About Me</Text>
-              <TouchableOpacity onPress={() => setEditing(true)}><Text style={{ color: T.gold, fontSize: 14, fontWeight: '500' }}>Edit</Text></TouchableOpacity>
+              <TouchableOpacity onPress={startEdit}><Text style={{ color: T.gold, fontSize: 14, fontWeight: '500' }}>Edit</Text></TouchableOpacity>
             </View>
             <Text style={{ fontSize: 14, color: T.slate, lineHeight: 20, marginBottom: 14 }}>{user?.bio || 'Add a bio to help others connect with you.'}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {(user?.interests || []).map(i => <Badge key={i} label={i} />)}
+              {(user?.interests || []).map((i) => <Badge key={i} label={i} />)}
             </View>
           </Card>
         )}
 
         <Card style={{ marginTop: 4 }}>
-          <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600', marginBottom: 16 }}>Settings</Text>
+          <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600', marginBottom: 16 }}>Privacy</Text>
           {[
-            ['Push Notifications', notifications, setNotifications],
-            ['Public Profile', publicProfile, setPublicProfile],
-          ].map(([lbl, val, setVal]) => (
-            <View key={lbl} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: T.mist }}>
-              <Text style={{ fontSize: 14, color: T.charcoal }}>{lbl}</Text>
-              <Switch value={val} onValueChange={setVal} trackColor={{ false: T.mist, true: T.gold }} thumbColor={T.white} />
+            ['Show my profile in the community', 'public_profile'],
+            ['Show my state on my profile', 'show_state'],
+          ].map(([lbl, key]) => (
+            <View key={key} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+              <Text style={{ fontSize: 14, color: T.charcoal, flex: 1, paddingRight: 12 }}>{lbl}</Text>
+              <Switch value={user?.[key] !== false} onValueChange={(v) => toggle(key, v)} trackColor={{ false: T.mist, true: T.gold }} thumbColor={T.white} />
+            </View>
+          ))}
+          <TouchableOpacity onPress={() => openLink(PRIVACY_URL)} style={{ paddingVertical: 12 }}>
+            <Text style={{ fontSize: 14, color: T.gold, fontWeight: '500' }}>Privacy policy ›</Text>
+          </TouchableOpacity>
+        </Card>
+
+        <Card>
+          <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600', marginBottom: 8 }}>Blocked members</Text>
+          {blocked.length === 0 ? (
+            <Text style={{ fontSize: 13, color: T.slate }}>You haven't blocked anyone. Use ••• on a member to block or report them.</Text>
+          ) : blocked.map((b) => (
+            <View key={b.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+              <Text style={{ fontSize: 14, color: T.charcoal }}>{b.name}</Text>
+              <TouchableOpacity onPress={() => unblock(b)}><Text style={{ color: T.gold, fontWeight: '600' }}>Unblock</Text></TouchableOpacity>
             </View>
           ))}
         </Card>
 
-        <TouchableOpacity onPress={() => Alert.alert('Sign Out', 'Are you sure?', [{ text: 'Cancel' }, { text: 'Sign Out', style: 'destructive', onPress: onLogout }])}
+        <TouchableOpacity onPress={() => Alert.alert('Sign Out', 'Are you sure?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign Out', style: 'destructive', onPress: onLogout }])}
           style={{ marginTop: 8, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: T.rose, alignItems: 'center', backgroundColor: T.roseL }}>
           <Text style={{ color: T.rose, fontWeight: '600', fontSize: 15 }}>Sign Out</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity onPress={confirmDelete} disabled={deleting} style={{ marginTop: 20, padding: 12, alignItems: 'center' }} accessibilityRole="button">
+          {deleting ? <ActivityIndicator color={T.rose} /> : <Text style={{ color: T.rose, fontSize: 14 }}>Delete account</Text>}
+        </TouchableOpacity>
+        {DELETE_INFO_URL ? (
+          <TouchableOpacity onPress={() => openLink(DELETE_INFO_URL)} style={{ alignItems: 'center' }}>
+            <Text style={{ color: T.slate, fontSize: 12 }}>What gets deleted</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -727,16 +963,17 @@ const TABS = [
   { id: 'Profile', icon: '◯', label: 'Profile' },
 ];
 
-function TabBar({ activeTab, setTab, unread = 3 }) {
+function TabBar({ activeTab, setTab, unread = 0 }) {
   return (
     <View style={{ flexDirection: 'row', backgroundColor: T.white, borderTopWidth: 1, borderTopColor: T.mist, paddingBottom: Platform.OS === 'ios' ? 20 : 8, paddingTop: 10 }}>
-      {TABS.map(t => (
-        <TouchableOpacity key={t.id} onPress={() => setTab(t.id)} style={{ flex: 1, alignItems: 'center', gap: 3, position: 'relative' }}>
+      {TABS.map((t) => (
+        <TouchableOpacity key={t.id} onPress={() => setTab(t.id)} accessibilityRole="tab" accessibilityState={{ selected: activeTab === t.id }} accessibilityLabel={t.label}
+          style={{ flex: 1, alignItems: 'center', gap: 3, position: 'relative' }}>
           <Text style={{ fontSize: 20 }}>{t.icon}</Text>
           <Text style={{ fontSize: 10, color: activeTab === t.id ? T.gold : T.slate, fontWeight: activeTab === t.id ? '600' : '400' }}>{t.label}</Text>
           {t.id === 'Messages' && unread > 0 && (
-            <View style={{ position: 'absolute', top: -2, right: '20%', backgroundColor: T.rose, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: T.white, fontSize: 9, fontWeight: '700' }}>{unread}</Text>
+            <View style={{ position: 'absolute', top: -2, right: '20%', backgroundColor: T.rose, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: T.white, fontSize: 9, fontWeight: '700' }}>{unread > 99 ? '99+' : unread}</Text>
             </View>
           )}
           {activeTab === t.id && <View style={{ position: 'absolute', bottom: -10, width: 4, height: 4, borderRadius: 2, backgroundColor: T.gold }} />}
@@ -748,28 +985,111 @@ function TabBar({ activeTab, setTab, unread = 3 }) {
 
 // ─── ROOT APP ──────────────────────────────────────────────────────────────────
 export default function App() {
+  const [booting, setBooting] = useState(true);
   const [user, setUser] = useState(null);
   const [tab, setTab] = useState('Home');
   const [chatPeer, setChatPeer] = useState(null);
+  const [counts, setCounts] = useState({ messages: 0, notifications: 0 });
+  const [reportTarget, setReportTarget] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const signOutLocally = useCallback(() => {
+    auth.forget();
+    setUser(null);
+    setTab('Home');
+    setChatPeer(null);
+  }, []);
+
+  useEffect(() => { signedOutHandler = signOutLocally; }, [signOutLocally]);
+
+  const loadMe = useCallback(async () => {
+    const me = await api.me();
+    setUser(me);
+    return me;
+  }, []);
+
+  const refreshCounts = useCallback(() => {
+    Promise.all([api.unreadMessages(), api.notifications()])
+      .then(([m, n]) => setCounts({ messages: m.count, notifications: n.filter((x) => !x.read).length }))
+      .catch(() => {});
+  }, []);
+
+  // A member who signed in before stays signed in: the session cookie lives in
+  // the phone's cookie store, so a JWT comes back if the session is still valid.
+  useEffect(() => {
+    (async () => {
+      try {
+        if (BACKEND_READY && (await auth.getToken())) await loadMe();
+      } catch {
+        // Fall through to the sign-in screen.
+      } finally {
+        setBooting(false);
+      }
+    })();
+  }, [loadMe]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    refreshCounts();
+    const timer = setInterval(refreshCounts, 30_000);
+    return () => clearInterval(timer);
+  }, [user, refreshCounts]);
+
+  const block = useCallback(async (userId, name, onBlocked) => {
+    try {
+      await api.block(userId);
+      setRefreshKey((k) => k + 1);
+      onBlocked?.();
+      Alert.alert(`${name || 'Member'} is blocked`, 'You won’t see each other in the community, and neither of you can send messages. You can unblock them from your Profile.');
+    } catch (e) {
+      showError('Could not block this member', e);
+    }
+  }, []);
+
+  // The ••• menu on a member: report or block.
+  const openSafety = useCallback(({ userId, name, onBlocked }) => {
+    Alert.alert(name || 'Member', undefined, [
+      { text: 'Report', onPress: () => setReportTarget({ type: 'user', id: userId, userId, name }) },
+      {
+        text: 'Block',
+        style: 'destructive',
+        onPress: () => Alert.alert(`Block ${name || 'this member'}?`, 'They won’t be able to message you or see you in the community.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Block', style: 'destructive', onPress: () => block(userId, name, onBlocked) },
+        ]),
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [block]);
 
   const handleMessage = (peer) => { setChatPeer(peer); setTab('Messages'); };
-
-  if (!user) return <AuthScreen onLogin={setUser} />;
-
-  const screens = {
-    Home: <HomeTab user={user} onNavigate={setTab} />,
-    Connect: <ConnectTab user={user} onMessage={handleMessage} />,
-    Messages: <MessagesTab user={user} initialPeer={chatPeer} />,
-    Jobs: <JobsTab user={user} />,
-    Notifications: <NotificationsTab user={user} />,
-    Profile: <ProfileTab user={user} setUser={setUser} onLogout={() => setUser(null)} />,
+  const handleLogout = async () => {
+    await auth.signOut().catch(() => {});
+    signOutLocally();
   };
+  const handleDeleted = () => {
+    signOutLocally();
+    Alert.alert('Your account was deleted', 'Thank you for being part of New Horizon.');
+  };
+
+  const screens = useMemo(() => (user ? {
+    Home: <HomeTab user={user} onNavigate={setTab} counts={counts} />,
+    Connect: <ConnectTab user={user} onMessage={handleMessage} onSafety={openSafety} refreshKey={refreshKey} />,
+    Messages: <MessagesTab user={user} initialPeer={chatPeer} onSafety={openSafety} onReport={setReportTarget} refreshKey={refreshKey} onRead={refreshCounts} />,
+    Jobs: <JobsTab />,
+    Notifications: <NotificationsTab onChanged={refreshCounts} />,
+    Profile: <ProfileTab user={user} setUser={setUser} onLogout={handleLogout} onAccountDeleted={handleDeleted} refreshKey={refreshKey} />,
+  } : {}), [user, counts, chatPeer, refreshKey, openSafety, refreshCounts]);
+
+  if (booting) return <Loading />;
+  if (!user) return <AuthScreen onSignedIn={loadMe} />;
 
   return (
     <View style={{ flex: 1 }}>
       <StatusBar barStyle="dark-content" backgroundColor={T.white} />
       <View style={{ flex: 1 }}>{screens[tab] || screens.Home}</View>
-      <TabBar activeTab={tab} setTab={setTab} unread={3} />
+      <TabBar activeTab={tab} setTab={setTab} unread={counts.messages} />
+      <ReportSheet target={reportTarget} onClose={() => setReportTarget(null)} onBlock={(id, name) => block(id, name)} />
     </View>
   );
 }
