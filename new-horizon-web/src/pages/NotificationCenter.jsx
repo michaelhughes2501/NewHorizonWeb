@@ -27,6 +27,12 @@ const T = {
   warnL: "#FDF6E8",
 };
 
+// Sample alerts appear only in a demo build (dev, or VITE_DEMO_MODE=true)
+// with no backend configured. Live members never see them.
+const DEMO_MODE =
+  !BACKEND_READY &&
+  (import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === "true");
+
 const MOCK_NOTIFS = [
   {
     id: "n1",
@@ -316,7 +322,7 @@ function NotifItem({ n, onRead, style: extraStyle = {} }) {
 }
 
 export default function NotificationCenter() {
-  const [notifs, setNotifs] = useState(MOCK_NOTIFS);
+  const [notifs, setNotifs] = useState(() => (DEMO_MODE ? MOCK_NOTIFS : []));
   const [filter, setFilter] = useState("all");
   const [showBellMenu, setShowBellMenu] = useState(false);
   const [prefs, setPrefs] = useState({
@@ -333,7 +339,7 @@ export default function NotificationCenter() {
   const [templates, setTemplates] = useState(EMAIL_TEMPLATES);
   const [profile, setProfile] = useState(null);
   const [status, setStatus] = useState(
-    BACKEND_READY ? "Connecting..." : "Demo mode",
+    BACKEND_READY ? "Connecting..." : DEMO_MODE ? "Demo mode" : "Not configured",
   );
   const bellRef = useRef(null);
   const unread = notifs.filter((n) => !n.read).length;
@@ -344,7 +350,7 @@ export default function NotificationCenter() {
 
     const load = async () => {
       if (!BACKEND_READY) {
-        setStatus("Demo mode");
+        setStatus(DEMO_MODE ? "Demo mode" : "Not configured");
         return;
       }
       try {
@@ -742,12 +748,12 @@ export default function NotificationCenter() {
               style={{
                 padding: "10px 22px",
                 background: "transparent",
-                color: tab === t.id ? T.gold : T.slate,
+                color: tab === t.id ? T.goldDeep : T.slate,
                 fontWeight: tab === t.id ? 500 : 400,
                 fontSize: 14,
                 borderBottom:
                   tab === t.id
-                    ? `2px solid ${T.gold}`
+                    ? `2px solid ${T.goldDeep}`
                     : "2px solid transparent",
                 marginBottom: -2,
               }}
@@ -788,9 +794,9 @@ export default function NotificationCenter() {
                     style={{
                       padding: "6px 16px",
                       borderRadius: 20,
-                      background: filter === v ? T.gold : "white",
+                      background: filter === v ? T.goldDeep : "white",
                       color: filter === v ? "white" : T.slate,
-                      border: `1px solid ${filter === v ? T.gold : T.mist}`,
+                      border: `1px solid ${filter === v ? T.goldDeep : T.mist}`,
                       fontSize: 13,
                       fontWeight: filter === v ? 500 : 400,
                     }}
@@ -890,7 +896,7 @@ export default function NotificationCenter() {
                 </h3>
                 {[
                   ["Total", notifs.length, T.charcoal],
-                  ["Unread", unread, T.gold],
+                  ["Unread", unread, T.goldDeep],
                   [
                     "Matches",
                     notifs.filter((n) => n.type === "match").length,
@@ -1071,7 +1077,7 @@ export default function NotificationCenter() {
                         width: 44,
                         height: 24,
                         borderRadius: 12,
-                        background: prefs[key] ? T.gold : T.mist,
+                        background: prefs[key] ? T.goldDeep : T.mist,
                         position: "relative",
                         cursor: "pointer",
                         transition: "background .2s",

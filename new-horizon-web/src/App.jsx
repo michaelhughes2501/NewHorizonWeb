@@ -1308,8 +1308,17 @@ function profileCompletion(p = {}) {
   return Math.round((filled / 5) * 100);
 }
 
-function Dashboard({ user, setPage, unread, demoMode, jobs = EMPTY_ARRAY, posts = EMPTY_ARRAY }) {
+function Dashboard({
+  user,
+  setPage,
+  unread,
+  demoMode,
+  counts,
+  jobs = EMPTY_ARRAY,
+  posts = EMPTY_ARRAY,
+}) {
   const completion = profileCompletion(user);
+  const live = (n) => (n ?? "—");
   // Live members see only their real numbers. The sample trends and the
   // profile-view count have no data source yet, so they appear in demo only.
   const stats = [
@@ -1322,21 +1331,21 @@ function Dashboard({ user, setPage, unread, demoMode, jobs = EMPTY_ARRAY, posts 
     },
     {
       label: "Connections",
-      val: demoMode ? user?.connections || 12 : user?.connections || 0,
+      val: demoMode ? user?.connections || 12 : live(counts?.connections),
       icon: "🤝",
       trend: demoMode ? "3 new matches" : "People you've connected with",
       color: T.success,
     },
     {
       label: "Job Applications",
-      val: demoMode ? user?.jobApps || 3 : user?.jobApps || 0,
+      val: demoMode ? user?.jobApps || 3 : live(counts?.jobApps),
       icon: "💼",
       trend: demoMode ? "1 interview set" : "Applications sent",
       color: T.goldDeep,
     },
     {
-      label: "Messages",
-      val: demoMode ? user?.messageCount || 47 : user?.messageCount || 0,
+      label: demoMode ? "Messages" : "Conversations",
+      val: demoMode ? user?.messageCount || 47 : live(counts?.conversations),
       icon: "✉",
       trend: `${unread || 0} unread`,
       color: T.rose,
@@ -3793,7 +3802,7 @@ function BlogPage({ posts, user, backendReady }) {
 }
 
 // ─── PROFILE PAGE ─────────────────────────────────────────────────────────────
-function ProfilePage({ user, setUser, onLogout, backendReady }) {
+function ProfilePage({ user, setUser, onLogout, backendReady, demoMode, counts }) {
   const [form, setForm] = useState({
     name: user?.name || "",
     age: user?.age || "",
@@ -3961,9 +3970,11 @@ function ProfilePage({ user, setUser, onLogout, backendReady }) {
         </div>
         <div style={{ display: "flex", gap: 20, textAlign: "center" }}>
           {[
-            [user?.connections || 0, "Connections"],
-            [user?.jobApps || 0, "Applied"],
-            [user?.messageCount || 0, "Messages"],
+            [demoMode ? user?.connections || 0 : counts?.connections ?? "—", "Connections"],
+            [demoMode ? user?.jobApps || 0 : counts?.jobApps ?? "—", "Applied"],
+            demoMode
+              ? [user?.messageCount || 0, "Messages"]
+              : [counts?.conversations ?? "—", "Conversations"],
           ].map(([n, l]) => (
             <div key={l}>
               <div
@@ -4477,7 +4488,22 @@ export default function App() {
   const [posts, setPosts] = useState(EMPTY_ARRAY);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  // Live activity counts derived from the API; null = not loaded (shown as —).
+  const [counts, setCounts] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [booting, setBooting] = useState(BACKEND_READY || DEMO_MODE);
+  const userId = user?.id;
+  // Account-scoped state never carries over to a different member: reset it
+  // during render when the signed-in id changes (React's pattern for
+  // adjusting state to a changed value).
+  const [stateFor, setStateFor] = useState(userId);
+  if (stateFor !== userId) {
+    setStateFor(userId);
+    setUnreadMessages(0);
+    setUnreadNotifications(0);
+    setCounts(null);
+    setLoadFailed(false);
+  }
 
   const refreshUnread = async (userId = user?.id) => {
     if (!BACKEND_READY || !userId) return;
@@ -4534,11 +4560,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let cancelled = false;
-    const loadData = async () => {
-      if (!BACKEND_READY) {
-        const m = await loadMockData();
+
+    if (!BACKEND_READY) {
+      loadMockData().then((m) => {
         if (cancelled) return;
         setCommunity(m.COMMUNITY);
         setJobs(m.JOBS);
@@ -4546,36 +4572,92 @@ export default function App() {
         setChatUser((c) => c || m.COMMUNITY[0] || null);
         setUnreadMessages(DEMO_MODE ? 3 : 0);
         setUnreadNotifications(DEMO_MODE ? 3 : 0);
-        return;
-      }
-      // Live mode shows only real data. Each list loads on its own so one
-      // failed request leaves the others intact, and a failure shows an
-      // empty list rather than sample people.
-      const [communityData, jobsData, savedJobs, postData, notifications, unread] =
-        await Promise.all([
-          ProfileService.getCommunity().catch(() => null),
-          JobService.listJobs({}).catch(() => null),
-          JobService.getSavedJobs(user.id).catch(() => null),
-          BlogService.listPosts().catch(() => null),
-          NotificationService.listNotifications(user.id).catch(() => null),
-          MessageService.getUnreadCount(user.id).catch(() => null),
-        ]);
-      if (cancelled) return;
-      const savedIds = new Set(
-        (savedJobs || []).map((job) => job?.job?.id).filter(Boolean),
-      );
-      setCommunity((communityData || []).map(normalizeCommunityMember));
-      setJobs((jobsData || []).map((job) => normalizeJob(job, savedIds)));
-      setPosts((postData || []).map(normalizeBlogPost));
-      if (notifications)
-        setUnreadNotifications(notifications.filter((n) => !n.read).length);
-      if (unread != null) setUnreadMessages(unread || 0);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // Live mode shows only real data. Each request settles on its own, so a
+    // slow or failed one never blocks the others. A failure keeps what is
+    // already on screen and raises a notice instead of looking like an
+    // empty account.
+    const failed = (what) => (err) => {
+      console.warn(`[New Horizon] Could not load ${what}:`, err);
+      if (!cancelled) setLoadFailed(true);
+      return null;
     };
-    loadData();
+    const settle = (promise, what, apply) =>
+      promise.then(
+        (data) => {
+          if (!cancelled) apply(data);
+        },
+        failed(what),
+      );
+
+    settle(ProfileService.getCommunity(), "community", (data) =>
+      setCommunity((data || []).map(normalizeCommunityMember)),
+    );
+    settle(BlogService.listPosts(), "posts", (data) =>
+      setPosts((data || []).map(normalizeBlogPost)),
+    );
+    settle(NotificationService.listNotifications(userId), "notifications", (data) =>
+      setUnreadNotifications((data || []).filter((n) => !n.read).length),
+    );
+    settle(MessageService.getUnreadCount(userId), "unread messages", (count) =>
+      setUnreadMessages(count || 0),
+    );
+
+    // Saved flags come from saved-jobs. If that request fails, keep the
+    // flags members already see rather than marking every job unsaved.
+    const savedPromise = JobService.getSavedJobs(userId).then(
+      (rows) =>
+        new Set((rows || []).map((row) => row?.job?.id).filter(Boolean)),
+      failed("saved jobs"),
+    );
+    settle(JobService.listJobs({}), "jobs", async (data) => {
+      const savedIds = await savedPromise;
+      if (cancelled) return;
+      setJobs((prev) => {
+        const prevSaved = new Set(prev.filter((j) => j.saved).map((j) => j.id));
+        return (data || []).map((job) =>
+          normalizeJob(job, savedIds || prevSaved),
+        );
+      });
+    });
+
+    // Activity counts from existing routes: mutual likes are connections.
+    Promise.allSettled([
+      ConnectionService.getConnections(),
+      JobService.listApplications(),
+      MessageService.listConversations(),
+    ]).then(([likes, apps, convos]) => {
+      if (cancelled) return;
+      const next = { connections: null, jobApps: null, conversations: null };
+      if (likes.status === "fulfilled") {
+        const rows = likes.value || [];
+        const iLiked = new Set(
+          rows.filter((r) => r.user_a === userId).map((r) => r.user_b),
+        );
+        next.connections = new Set(
+          rows
+            .filter((r) => r.user_b === userId && iLiked.has(r.user_a))
+            .map((r) => r.user_a),
+        ).size;
+      }
+      if (apps.status === "fulfilled") next.jobApps = (apps.value || []).length;
+      if (convos.status === "fulfilled")
+        next.conversations = (convos.value || []).length;
+      [likes, apps, convos]
+        .filter((r) => r.status === "rejected")
+        .forEach((r) => failed("activity counts")(r.reason));
+      setCounts(next);
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   const handleAuth = async ({ mode, form, user: demoUser }) => {
     if (mode === "demo-login" || mode === "demo-register") {
@@ -4629,7 +4711,7 @@ export default function App() {
         <a href="#main" className="nh-skip">
           Skip to content
         </a>
-        <main id="main">
+        <main id="main" tabIndex={-1} style={{ outline: "none" }}>
           <AuthPage
             onAuth={handleAuth}
             backendReady={BACKEND_READY}
@@ -4652,6 +4734,7 @@ export default function App() {
     unread: unreadMessages,
     backendReady: BACKEND_READY,
     demoMode: DEMO_MODE,
+    counts,
     refreshUnread,
     onLogout: handleLogout,
   };
@@ -4683,6 +4766,22 @@ export default function App() {
         tabIndex={-1}
         style={{ flex: 1, overflowY: "auto", position: "relative", outline: "none" }}
       >
+        {loadFailed && (
+          <div
+            role="status"
+            style={{
+              margin: "16px 36px 0",
+              padding: "10px 14px",
+              background: T.warnL,
+              border: `1px solid ${T.warn}30`,
+              color: T.warn,
+              borderRadius: 10,
+              fontSize: 13,
+            }}
+          >
+            Some sections couldn&apos;t load. Refresh the page to try again.
+          </div>
+        )}
         {pages[page] || <Dashboard {...pageProps} />}
       </main>
     </div>

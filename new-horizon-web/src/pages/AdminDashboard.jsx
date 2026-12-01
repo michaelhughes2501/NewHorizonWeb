@@ -257,7 +257,7 @@ const REPORTS = [
 ];
 
 // ─── SHARED COMPONENTS ─────────────────────────────────────────────────────────
-const Badge = ({ children, color = T.gold, bg }) => (
+const Badge = ({ children, color = T.goldDeep, bg }) => (
   <span
     style={{
       background: bg || color + "18",
@@ -282,7 +282,7 @@ const StatusBadge = ({ status }) => {
     open: [T.rose, T.roseL, "Open"],
     reviewing: [T.warn, T.warnL, "Reviewing"],
     resolved: [T.success, T.successL, "Resolved"],
-    pending: [T.gold, T.cream, "Pending"],
+    pending: [T.goldDeep, T.cream, "Pending"],
     approved: [T.success, T.successL, "Approved"],
     rejected: [T.rose, T.roseL, "Rejected"],
   };
@@ -294,7 +294,7 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const ActionBtn = ({ label, color = T.gold, onClick }) => (
+const ActionBtn = ({ label, color = T.goldDeep, onClick }) => (
   <button
     onClick={onClick}
     style={{
@@ -317,7 +317,7 @@ const ActionBtn = ({ label, color = T.gold, onClick }) => (
   </button>
 );
 
-const MetricCard = ({ icon, label, value, sub, color = T.gold, trend }) => (
+const MetricCard = ({ icon, label, value, sub, color = T.goldDeep, trend }) => (
   <div
     className="stat-card"
     style={{
@@ -1154,9 +1154,9 @@ function UserManagement() {
             style={{
               padding: "8px 18px",
               borderRadius: 8,
-              background: statusFilter === s ? T.gold : "white",
+              background: statusFilter === s ? T.goldDeep : "white",
               color: statusFilter === s ? "white" : T.slate,
-              border: `1px solid ${statusFilter === s ? T.gold : T.mist}`,
+              border: `1px solid ${statusFilter === s ? T.goldDeep : T.mist}`,
               fontSize: 13,
               fontWeight: statusFilter === s ? 500 : 400,
               textTransform: "capitalize",
