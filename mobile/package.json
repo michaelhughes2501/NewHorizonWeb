@@ -13,7 +13,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "android:prebuild": "expo prebuild --platform android --clean"
   },
   "private": true,
   "overrides": {

@@ -42,3 +42,8 @@ yarn-error.*
 
 # local settings for npx expo start
 .env
+
+# Google Play upload key and its passwords (never commit)
+credentials.json
+keystore.properties
+*.keystore
