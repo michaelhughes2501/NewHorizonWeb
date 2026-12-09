@@ -1011,6 +1011,13 @@ function AuthPage({ onAuth, backendReady, demoMode }) {
           <Btn type="submit" loading={loading} full size="lg">
             {mode === "login" ? "Sign In" : "Create Account"}
           </Btn>
+          {mode === "register" && (
+            <p style={{ fontSize: 12, color: T.slate, textAlign: "center", marginTop: 12, lineHeight: 1.5 }}>
+              By creating an account you confirm you&rsquo;re 18 or older and agree to our{" "}
+              <a href="/terms" style={{ color: T.goldDeep, fontWeight: 500 }}>Terms of Use</a> and{" "}
+              <a href="/privacy" style={{ color: T.goldDeep, fontWeight: 500 }}>Privacy Policy</a>.
+            </p>
+          )}
         </form>
 
         {mode === "login" && demoMode && (
