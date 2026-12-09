@@ -5,13 +5,13 @@ import { Link } from "react-router-dom";
 const SUPPORT_EMAIL = (import.meta.env.VITE_SUPPORT_EMAIL || "").trim();
 const UPDATED = "November 30, 2026";
 
-function Shell({ title, children }) {
+function Shell({ title, updated = UPDATED, children }) {
   return (
     <main className="min-h-screen bg-slate-950 text-slate-300 px-6 py-16">
       <article className="max-w-2xl mx-auto leading-relaxed">
         <p className="text-amber-500 text-xs tracking-widest uppercase">New Horizon</p>
         <h1 className="mt-2 text-3xl font-semibold text-white tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-slate-500">Last updated {UPDATED}</p>
+        <p className="mt-2 text-sm text-slate-500">Last updated {updated}</p>
         <div className="mt-8 space-y-6 text-base">{children}</div>
         <p className="mt-12 text-sm">
           <Link to="/" className="text-amber-400 hover:text-amber-300">Back to New Horizon</Link>
@@ -135,7 +135,7 @@ export function DeleteAccount() {
 // and to have members accept them when they join.
 export function TermsOfUse() {
   return (
-    <Shell title="Terms of use and community rules">
+    <Shell title="Terms of use and community rules" updated="December 9, 2026">
       <p>
         New Horizon is a community for people coming home after incarceration and the people who stand with them. By
         creating an account or using the website or phone app, you agree to these terms and to our{" "}
