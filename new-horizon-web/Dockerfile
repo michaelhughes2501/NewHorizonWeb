@@ -1,9 +1,12 @@
+# syntax=docker/dockerfile:1
 # NewHorizonWeb: builds the React app and runs the Express server, which
 # serves the app and its /api routes (Neon Postgres + Neon Auth).
+# Behind antivirus or a TLS-intercepting proxy: docker build --secret id=ca,src=/path/to/ca.crt .
 FROM node:22-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json package-lock.json .npmrc ./
+RUN --mount=type=secret,id=ca,required=false \
+    NODE_EXTRA_CA_CERTS=$([ -f /run/secrets/ca ] && echo /run/secrets/ca) npm ci --no-audit --no-fund
 
 FROM node:22-alpine AS builder
 WORKDIR /app
@@ -28,6 +31,9 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server ./server
 COPY --from=builder /app/server.js /app/package.json ./
+# Migrations run from this image too (docker compose --profile prod).
+COPY --from=builder /app/scripts/migrate-neon.mjs ./scripts/migrate-neon.mjs
+COPY --from=builder /app/neon ./neon
 RUN addgroup -g 1001 -S nodejs && adduser -S appuser -u 1001 -G nodejs && chown -R appuser:nodejs /app
 USER appuser
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
