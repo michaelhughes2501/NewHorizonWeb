@@ -225,3 +225,19 @@ supabase secrets set RESEND_API_KEY=re_xxxxxxxxxxxx
 ---
 
 _New Horizon — Built with dignity. Powered by community._
+
+---
+
+## ✅ Release readiness (Dec 2026 sweep)
+
+The live app is `new-horizon-web/` (Express API + Vite site on Neon); see `CLAUDE.md`.
+
+| Check | Status |
+|---|---|
+| Authentication and permissions | Verified against a real Postgres with a local Neon Auth key server: signed-out and forged tokens get 401; `PATCH /me` can't change `role`; a third member sees none of another pair's messages, unread counts or notifications; public profiles hide `offense_type` and `role` |
+| Database migrations | **Fixed:** `neon/migrations` started at `002`, which only alters tables that already existed on the live Neon project, so no new database (restore target, test, CI) could be built from the repo. Added `001_baseline.sql`, taken read-only from production: 19 tables, every key/check/index, 17 functions, 12 triggers, 3 views, the Neon Auth signup trigger and 5 pg_cron jobs. Builds a fresh Postgres, re-runs as a no-op, and is safe on production (it only creates what's missing) |
+| Tests and build | `npm run lint` clean, 45 API tests pass, `vite build` passes, `npm audit` 0 |
+| Docker images | **Fixed:** neither Dockerfile could build: they didn't copy `.npmrc` (`legacy-peer-deps=true`), so `npm ci` failed on an ESLint peer conflict. Also added a `.dockerignore`: there was none, so `COPY . .` would have put a local `.env.server` (database and auth secrets) into the image. Compose now has a `prod` profile (Postgres, migrate, app) that serves 200 on `/`, `/jobs`, `/community`, `/api/health` |
+| CI checks | `ci.yml` now runs lint, tests, build, a fresh-database migration job and both Docker builds |
+| Backups and restore | **Not verified.** Neon keeps 6 hours of history on this project; with `001_baseline.sql` a restore target can now be rebuilt from the repo. Test a branch restore before launch |
+| Production health checks | **Not verified** from here; `/api/health` reports `db: true` |
