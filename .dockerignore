@@ -1,0 +1,11 @@
+# Root build context (used by ./Dockerfile): only new-horizon-web/ is needed.
+*
+!new-horizon-web/
+new-horizon-web/node_modules
+new-horizon-web/dist
+new-horizon-web/coverage
+new-horizon-web/.env
+new-horizon-web/.env.*
+!new-horizon-web/.env.example
+!new-horizon-web/.env.server.example
+**/*.log
