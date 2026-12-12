@@ -7,3 +7,7 @@ dist/
 .DS_Store
 .vscode/*.local
 .idea/
+
+
+# VS Code / GitHub Copilot AI-rules file (Codacy directives, opt-in only)
+.github/instructions/codacy.instructions.md

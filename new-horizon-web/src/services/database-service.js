@@ -1,502 +1,302 @@
-/**
- * NEW HORIZON — Database Integration Service Layer
- * Supabase + Real-time Subscriptions + Push Notifications
- *
- * Install: npm install @supabase/supabase-js
- * For React Native add: expo install expo-notifications expo-device
- */
+// Data access for the New Horizon web app.
+//
+// Sign-in runs on Neon Auth (Managed Better Auth) through its Supabase-style
+// adapter, so session handling looks the same as before. Every data call goes
+// to this app's own Express API (/api, see server/api.js), which checks the
+// signed-in member on each request and talks to the Neon "New_Horizons"
+// database. Nothing in the browser holds a database credential.
+import { createAuthClient } from '@neon/auth'
+import { SupabaseAuthAdapter } from '@neon/auth/vanilla/adapters'
 
-import { createClient } from '@supabase/supabase-js';
+const PLACEHOLDERS = new Set(['', 'https://your-project.neonauth.example/neondb/auth'])
 
-// ─── SUPABASE CLIENT ──────────────────────────────────────────────────────────
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://YOUR_PROJECT.supabase.co';
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
-  || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-  || 'YOUR_ANON_KEY';
-const EXPO_PUSH_ENDPOINT = 'https://exp.host/--/api/v2/push/send';
+const authUrl = import.meta.env.VITE_NEON_AUTH_URL
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
 
-// Accept either the auth user id or the profile row id while the app is still
-// transitioning toward auth_id-based profile access.
-const filterProfileByUser = (query, userId) => query.or(`auth_id.eq.${userId},id.eq.${userId}`);
+export const BACKEND_READY = Boolean(authUrl) && !PLACEHOLDERS.has(authUrl)
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { autoRefreshToken: true, persistSession: true },
-  realtime: { params: { eventsPerSecond: 10 } },
-});
+// Without an auth URL (local preview / demo with no secrets) expose a stub
+// so importing this module never throws; the pages fall back to demo data.
+const createStubAuth = () => {
+  const notReady = () =>
+    Promise.resolve({ data: { user: null, session: null }, error: new Error('Neon Auth is not configured (preview/demo mode).') })
+  return {
+    signUp: notReady,
+    signInWithPassword: notReady,
+    signOut: () => Promise.resolve({ error: null }),
+    getUser: () => Promise.resolve({ data: { user: null }, error: null }),
+    getSession: () => Promise.resolve({ data: { session: null }, error: null }),
+    updateUser: notReady,
+    resetPasswordForEmail: notReady,
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+    getBetterAuthInstance: () => null,
+  }
+}
 
-// ─── AUTH SERVICE ─────────────────────────────────────────────────────────────
+const auth = BACKEND_READY
+  ? createAuthClient(authUrl, { adapter: SupabaseAuthAdapter() })
+  : createStubAuth()
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function accessToken() {
+  const { data } = await auth.getSession()
+  return data?.session?.access_token || null
+}
+
+async function api(path, { method = 'GET', body, headers = {}, raw = false } = {}) {
+  if (!BACKEND_READY) throw new ApiError(503, 'The backend is not configured (preview/demo mode).')
+  const token = await accessToken()
+  const init = { method, headers: { ...headers } }
+  if (token) init.headers.Authorization = `Bearer ${token}`
+  if (body !== undefined) {
+    if (raw) {
+      init.body = body
+    } else {
+      init.headers['Content-Type'] = 'application/json'
+      init.body = JSON.stringify(body)
+    }
+  }
+  const res = await fetch(`${API_BASE}${path}`, init)
+  if (res.status === 204) return null
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(res.status, data?.message || `Request failed (${res.status}).`)
+  return data
+}
+
+const qs = (params) => {
+  const search = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') search.set(k, String(v))
+  const s = search.toString()
+  return s ? `?${s}` : ''
+}
+
+const unwrap = (result) => {
+  if (result?.error) throw result.error
+  return result?.data
+}
+
 export const AuthService = {
-  async signUp({ email, password, name }) {
-    const { data, error } = await supabase.auth.signUp({ email, password });
-    if (error) throw error;
-    // Create profile row
-    const avatar = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-    await supabase.from('profiles').insert({
-      auth_id: data.user.id,
-      email,
-      name,
-      avatar,
-    });
-    return data;
+  async signUp({ email, password, name, username } = {}) {
+    // The neon_auth.user trigger creates the member's profile row.
+    return unwrap(await auth.signUp({ email, password, options: { data: { name: name || username } } }))
   },
 
-  async signIn({ email, password }) {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw error;
-    return data;
+  async signIn({ email, password } = {}) {
+    return unwrap(await auth.signInWithPassword({ email, password }))
   },
 
   async signOut() {
-    await supabase.auth.signOut();
+    const { error } = await auth.signOut()
+    if (error) throw error
+  },
+
+  async getUser() {
+    const { data } = await auth.getUser()
+    return data?.user ?? null
+  },
+
+  onAuthStateChange(callback) {
+    return auth.onAuthStateChange((_event, session) => callback(session?.user ?? null))
+  },
+
+  // Alias kept for backward compatibility with App.jsx
+  onAuthChange(callback) {
+    return auth.onAuthStateChange((event, session) => callback(event, session))
   },
 
   async getSession() {
-    const { data } = await supabase.auth.getSession();
-    return data.session;
+    const { data } = await auth.getSession()
+    return data?.session ?? null
   },
 
-  onAuthChange(callback) {
-    return supabase.auth.onAuthStateChange((event, session) => {
-      callback(event, session);
-    });
+  // Better Auth needs the current password to set a new one.
+  async updateCredentials({ email, password, currentPassword } = {}) {
+    const client = auth.getBetterAuthInstance?.()
+    if (!client) throw new Error('Neon Auth is not configured (preview/demo mode).')
+    if (email) {
+      const r = await client.changeEmail({ newEmail: email })
+      if (r?.error) throw new Error(r.error.message || 'Could not change email.')
+    }
+    if (password) {
+      if (!currentPassword) throw new Error('Enter your current password to set a new one.')
+      const r = await client.changePassword({ currentPassword, newPassword: password, revokeOtherSessions: true })
+      if (r?.error) throw new Error(r.error.message || 'Could not change password.')
+    }
   },
 
-  async resetPassword(email) {
-    return supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: 'https://newhorizon.app/reset-password',
-    });
+  async requestPasswordReset(email) {
+    return unwrap(await auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` }))
   },
-};
+}
 
-// ─── PROFILE SERVICE ──────────────────────────────────────────────────────────
 export const ProfileService = {
-  async getProfile(userId) {
-    const { data, error } = await filterProfileByUser(
-      supabase.from('profiles').select('*'),
-      userId,
-    ).single();
-    if (error) throw error;
-    return data;
-  },
+  // Your own profile returns every field; anyone else's returns only the
+  // fields safe to show other members (never criminal-history data).
+  getProfile: (userId) => api(`/profiles/${encodeURIComponent(userId)}`),
 
   async getMyProfile() {
-    const session = await AuthService.getSession();
-    if (!session) return null;
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('auth_id', session.user.id)
-      .single();
-    if (error) throw error;
-    return data;
+    if (!(await accessToken())) return null
+    return api('/me')
   },
 
-  async updateProfile(userId, updates) {
-    const { data, error } = await filterProfileByUser(
-      supabase
-        .from('profiles')
-        .update({ ...updates, updated_at: new Date().toISOString() }),
-      userId,
-    )
-      .select()
-      .single();
-    if (error) throw error;
-    return data;
+  getCommunity: ({ state, limit = 30 } = {}) => api(`/community${qs({ state, limit })}`),
+
+  // userId is kept for call-site compatibility; the API only ever updates the
+  // signed-in member's own profile.
+  updateProfile: (_userId, updates) => api('/me', { method: 'PATCH', body: updates }),
+
+  // Deletes the signed-in member's account and everything they posted.
+  async deleteAccount() {
+    await api('/me', { method: 'DELETE', body: { confirm: 'DELETE' } })
+    try {
+      await auth.signOut()
+    } catch {
+      // The sign-in is already gone on the server.
+    }
   },
 
-  async savePushToken(userId, token) {
-    return filterProfileByUser(
-      supabase.from('profiles').update({ push_token: token }),
-      userId,
-    );
+  async uploadAvatar(_userId, file) {
+    const { avatar_url } = await api('/me/avatar', {
+      method: 'POST',
+      body: file,
+      raw: true,
+      headers: { 'Content-Type': file.type },
+    })
+    return avatar_url
   },
+}
 
-  async getCommunity({ state, limit = 20, offset = 0 }) {
-    let query = supabase
-      .from('profiles')
-      .select('id,name,avatar,avatar_url,age,state,bio,offense_type,release_year,interests,last_seen')
-      .eq('public_profile', true)
-      .eq('is_banned', false)
-      .eq('is_active', true)
-      .order('last_seen', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    if (state && state !== 'All') query = query.eq('state', state);
-    const { data, error } = await query;
-    if (error) throw error;
-    return data;
-  },
-
-  async updateLastSeen(userId) {
-    return filterProfileByUser(
-      supabase
-        .from('profiles')
-        .update({ last_seen: new Date().toISOString() }),
-      userId,
-    );
-  },
-};
-
-// ─── CONNECTIONS SERVICE ──────────────────────────────────────────────────────
+// "Connections" on the Connect page are profile likes; a mutual like makes a
+// match and a notification (handled by a database trigger).
 export const ConnectionService = {
-  async like(fromUserId, toUserId) {
-    const { data, error } = await supabase
-      .from('connections')
-      .upsert({ user_a: fromUserId, user_b: toUserId, status: 'pending' })
-      .select()
-      .single();
-    if (error) throw error;
-    return data; // trigger will auto-match if mutual
-  },
+  likeProfile: (_userId, targetId) => api('/likes', { method: 'POST', body: { targetId } }),
+  unlikeProfile: (_userId, targetId) => api(`/likes/${encodeURIComponent(targetId)}`, { method: 'DELETE' }),
+  getConnections: () => api('/likes'),
+}
 
-  async unlike(fromUserId, toUserId) {
-    return supabase
-      .from('connections')
-      .delete()
-      .eq('user_a', fromUserId)
-      .eq('user_b', toUserId);
-  },
+export const JobService = {
+  getJobs: (filters = {}) => JobService.listJobs(filters),
+  listJobs: (filters = {}) =>
+    api(`/jobs${qs({ location: filters.location, fair_chance: filters.fair_chance ? 'true' : undefined })}`),
+  getJob: (id) => api(`/jobs/${encodeURIComponent(id)}`),
+  saveJob: (_userId, jobId) => api('/saved-jobs', { method: 'POST', body: { jobId } }),
+  getSavedJobs: () => api('/saved-jobs'),
+  unsaveJob: (_userId, jobId) => api(`/saved-jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' }),
+  applyToJob: (_userId, jobId, coverText) => api('/applications', { method: 'POST', body: { jobId, coverText } }),
+  listApplications: () => api('/applications'),
+}
 
-  async getMatches(userId) {
-    const { data } = await supabase
-      .from('connections')
-      .select(`
-        *,
-        user_a_profile:profiles!connections_user_a_fkey(id,name,avatar,state,online),
-        user_b_profile:profiles!connections_user_b_fkey(id,name,avatar,state,online)
-      `)
-      .or(`user_a.eq.${userId},user_b.eq.${userId}`)
-      .eq('status', 'matched');
-    return data;
-  },
-};
+// ── Live updates ─────────────────────────────────────────────────────────
+// One Server-Sent Events stream per tab, shared by every subscriber. The
+// stream carries a short-lived sign-in token, so it reconnects with a fresh
+// token when the server closes it.
+const live = { source: null, listeners: new Set(), timer: null }
 
-// ─── MESSAGING SERVICE ────────────────────────────────────────────────────────
+async function openStream() {
+  if (live.source || !live.listeners.size) return
+  const token = await accessToken()
+  if (!token) return
+  const source = new EventSource(`${API_BASE}/events${qs({ token })}`)
+  live.source = source
+  const dispatch = (type) => (e) => {
+    let data
+    try {
+      data = JSON.parse(e.data)
+    } catch {
+      return
+    }
+    for (const fn of live.listeners) fn(type, data)
+  }
+  source.addEventListener('message', dispatch('message'))
+  source.addEventListener('notification', dispatch('notification'))
+  const reconnect = () => {
+    source.close()
+    if (live.source === source) live.source = null
+    if (!live.listeners.size || live.timer) return
+    live.timer = setTimeout(() => {
+      live.timer = null
+      openStream()
+    }, 3000)
+  }
+  source.addEventListener('expired', reconnect)
+  source.onerror = reconnect
+}
+
+function subscribeLive(fn) {
+  live.listeners.add(fn)
+  openStream()
+  return {
+    unsubscribe() {
+      live.listeners.delete(fn)
+      if (!live.listeners.size) {
+        clearTimeout(live.timer)
+        live.timer = null
+        live.source?.close()
+        live.source = null
+      }
+    },
+  }
+}
+
 export const MessageService = {
-  getConversationId(userId1, userId2) {
-    return [userId1, userId2].sort().join('_');
+  async getUnreadCount() {
+    const { count } = await api('/messages/unread-count')
+    return count ?? 0
   },
+  listConversations: () => api('/conversations'),
+  getMessages: (_userId, partnerId) => api(`/messages/${encodeURIComponent(partnerId)}`),
+  sendMessage: (_userId, recipientId, content) => api('/messages', { method: 'POST', body: { recipientId, content } }),
 
-  async getConversations(userId) {
-    const { data } = await supabase
-      .from('messages')
-      .select(`
-        conversation_id,
-        content,
-        created_at,
-        read,
-        sender:profiles!messages_sender_id_fkey(id,name,avatar),
-        recipient:profiles!messages_recipient_id_fkey(id,name,avatar)
-      `)
-      .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
-      .order('created_at', { ascending: false });
-    // Deduplicate to one row per conversation
-    const seen = new Set();
-    return (data || []).filter(m => {
-      if (seen.has(m.conversation_id)) return false;
-      seen.add(m.conversation_id);
-      return true;
-    });
-  },
-
-  async getMessages(conversationId, limit = 50, before = null) {
-    let query = supabase
-      .from('messages')
-      .select('*')
-      .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: true })
-      .limit(limit);
-    if (before) query = query.lt('created_at', before);
-    const { data, error } = await query;
-    if (error) throw error;
-    return data;
-  },
-
-  async sendMessage(senderId, recipientId, content) {
-    const conversationId = this.getConversationId(senderId, recipientId);
-    const { data, error } = await supabase
-      .from('messages')
-      .insert({ conversation_id: conversationId, sender_id: senderId, recipient_id: recipientId, content })
-      .select()
-      .single();
-    if (error) throw error;
-    return data;
-  },
-
-  async markRead(conversationId, userId) {
-    return supabase
-      .from('messages')
-      .update({ read: true, read_at: new Date().toISOString() })
-      .eq('conversation_id', conversationId)
-      .eq('recipient_id', userId)
-      .eq('read', false);
-  },
-
-  async getUnreadCount(userId) {
-    const { count } = await supabase
-      .from('messages')
-      .select('id', { count: 'exact', head: true })
-      .eq('recipient_id', userId)
-      .eq('read', false);
-    return count || 0;
-  },
-
-  // Real-time subscription for a conversation
-  subscribeToConversation(conversationId, onMessage) {
-    return supabase
-      .channel(`convo:${conversationId}`)
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'messages',
-        filter: `conversation_id=eq.${conversationId}`,
-      }, payload => onMessage(payload.new))
-      .subscribe();
+  subscribeToMessages(userId, partnerId, callback) {
+    return subscribeLive((type, msg) => {
+      if (type !== 'message') return
+      const between =
+        (msg.sender_id === partnerId && msg.recipient_id === userId) ||
+        (msg.sender_id === userId && msg.recipient_id === partnerId)
+      if (between && msg.sender_id !== userId) callback(msg)
+    })
   },
 
   unsubscribe(channel) {
-    supabase.removeChannel(channel);
+    channel?.unsubscribe?.()
   },
-};
+}
 
-// ─── JOBS SERVICE ─────────────────────────────────────────────────────────────
-export const JobService = {
-  async getJobs({ state, type, search, limit = 20, offset = 0 } = {}) {
-    let query = supabase
-      .from('jobs')
-      .select('*')
-      .eq('is_active', true)
-      .eq('is_approved', true)
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    if (state && state !== 'All' && state !== 'Remote') query = query.or(`state.eq.${state},state.eq.Remote`);
-    if (state === 'Remote') query = query.eq('state', 'Remote');
-    if (type && type !== 'All') query = query.eq('job_type', type);
-    if (search) query = query.or(`title.ilike.%${search}%,company.ilike.%${search}%`);
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data;
-  },
-
-  async saveJob(userId, jobId) {
-    return supabase.from('saved_jobs').upsert({ user_id: userId, job_id: jobId });
-  },
-
-  async unsaveJob(userId, jobId) {
-    return supabase.from('saved_jobs').delete().eq('user_id', userId).eq('job_id', jobId);
-  },
-
-  async getSavedJobs(userId) {
-    const { data } = await supabase
-      .from('saved_jobs')
-      .select('job_id, jobs(*)')
-      .eq('user_id', userId);
-    return (data || []).map(r => r.jobs);
-  },
-
-  async apply(jobId, userId, { coverNote, phone } = {}) {
-    const { data, error } = await supabase
-      .from('job_applications')
-      .insert({ job_id: jobId, user_id: userId, cover_note: coverNote, phone })
-      .select()
-      .single();
-    if (error) throw error;
-    // Increment views
-    await supabase.rpc('increment', { table: 'jobs', id: jobId, column: 'applications' });
-    return data;
-  },
-
-  async getMyApplications(userId) {
-    const { data } = await supabase
-      .from('job_applications')
-      .select('*, job:jobs(*)')
-      .eq('user_id', userId)
-      .order('applied_at', { ascending: false });
-    return data;
-  },
-};
-
-// ─── NOTIFICATIONS SERVICE ────────────────────────────────────────────────────
-export const NotificationService = {
-  async getNotifications(userId, limit = 30) {
-    const { data, error } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-    if (error) throw error;
-    return data;
-  },
-
-  async markRead(notificationId) {
-    return supabase
-      .from('notifications')
-      .update({ read: true, read_at: new Date().toISOString() })
-      .eq('id', notificationId);
-  },
-
-  async markAllRead(userId) {
-    return supabase
-      .from('notifications')
-      .update({ read: true, read_at: new Date().toISOString() })
-      .eq('user_id', userId)
-      .eq('read', false);
-  },
-
-  async deleteNotification(notificationId) {
-    return supabase
-      .from('notifications')
-      .delete()
-      .eq('id', notificationId);
-  },
-
-  async getUnreadCount(userId) {
-    const { count } = await supabase
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .eq('read', false);
-    return count || 0;
-  },
-
-  // Real-time notification subscription
-  subscribeToNotifications(userId, onNotification) {
-    return supabase
-      .channel(`notifs:${userId}`)
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'notifications',
-        filter: `user_id=eq.${userId}`,
-      }, payload => onNotification(payload.new))
-      .subscribe();
-  },
-
-  // Send Expo push notification
-  async sendPushNotification(expoPushToken, { title, body, data = {} }) {
-    if (!expoPushToken) return;
-    try {
-      await fetch(EXPO_PUSH_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ to: expoPushToken, title, body, data, sound: 'default', badge: 1 }),
-      });
-    } catch (e) {
-      console.error('Push notification failed:', e);
-    }
-  },
-
-  // Send push via Edge Function (server-side, recommended)
-  async sendServerPush(userId, notification) {
-    return supabase.functions.invoke('send-push', {
-      body: { user_id: userId, ...notification },
-    });
-  },
-
-  // Create a notification record + send push
-  async createAndSend(userId, { type, title, body, icon = '🔔', data = {}, actionUrl }) {
-    // 1. Insert into DB
-    await supabase.from('notifications').insert({ user_id: userId, type, title, body, icon, data, action_url: actionUrl });
-    // 2. Get user's push token
-    const { data: profile, error } = await filterProfileByUser(
-      supabase.from('profiles').select('push_token, push_notifs'),
-      userId,
-    ).single();
-    if (error && error.code !== 'PGRST116') throw error;
-    // 3. Send push if enabled
-    if (profile?.push_notifs && profile?.push_token) {
-      await this.sendPushNotification(profile.push_token, { title, body, data });
-    }
-  },
-};
-
-// ─── BLOG SERVICE ─────────────────────────────────────────────────────────────
 export const BlogService = {
-  async getPosts({ category, limit = 12, offset = 0 } = {}) {
-    let query = supabase
-      .from('blog_posts')
-      .select('*, author:profiles(name,avatar)')
-      .eq('is_published', true)
-      .eq('is_approved', true)
-      .order('published_at', { ascending: false })
-      .range(offset, offset + limit - 1);
-    if (category && category !== 'All') query = query.eq('category', category);
-    const { data, error } = await query;
-    if (error) throw error;
-    return data;
+  getPosts: (limit) => BlogService.listPosts(limit),
+  listPosts: (limit = 20) => api(`/posts${qs({ limit })}`),
+  getPost: (id) => api(`/posts/${encodeURIComponent(id)}`),
+  createPost: (_userId, { title, content, category }) => api('/posts', { method: 'POST', body: { title, content, category } }),
+  // A like trigger keeps blog_posts.likes_count in step, so there is no
+  // separate counter call.
+  likePost: (_userId, postId) => api(`/posts/${encodeURIComponent(postId)}/like`, { method: 'POST' }),
+  unlikePost: (_userId, postId) => api(`/posts/${encodeURIComponent(postId)}/like`, { method: 'DELETE' }),
+}
+
+export const NotificationService = {
+  async getUnreadCount() {
+    const { count } = await api('/notifications/unread-count')
+    return count ?? 0
+  },
+  listNotifications: () => api('/notifications'),
+  markRead: (notificationId) => api(`/notifications/${encodeURIComponent(notificationId)}/read`, { method: 'POST' }),
+  markAllRead: () => api('/notifications/read-all', { method: 'POST' }),
+
+  subscribeToNotifications(_userId, callback) {
+    return subscribeLive((type, n) => {
+      if (type === 'notification') callback(n)
+    })
   },
 
-  async likePost(postId, userId) {
-    await supabase.from('blog_likes').upsert({ post_id: postId, user_id: userId });
-    await supabase.rpc('increment_post_likes', { post_id: postId });
+  unsubscribe(channel) {
+    channel?.unsubscribe?.()
   },
+}
 
-  async submitPost(userId, post) {
-    return supabase.from('blog_posts').insert({
-      author_id: userId,
-      ...post,
-      is_published: false,
-      is_approved: false,
-    });
-  },
-};
-
-// ─── REPORTS SERVICE ──────────────────────────────────────────────────────────
-export const ReportService = {
-  async submit(reporterId, { targetType, targetId, reason, details }) {
-    return supabase.from('reports').insert({
-      reporter_id: reporterId,
-      target_type: targetType,
-      target_id: targetId,
-      reason,
-      details,
-    });
-  },
-};
-
-// ─── REAL-TIME PRESENCE ───────────────────────────────────────────────────────
-export const PresenceService = {
-  channel: null,
-
-  async joinPresence(userId) {
-    this.channel = supabase.channel('online-users', {
-      config: { presence: { key: userId } },
-    });
-    this.channel.on('presence', { event: 'sync' }, () => {
-      const state = this.channel.presenceState();
-      return Object.keys(state);
-    }).subscribe(async status => {
-      if (status === 'SUBSCRIBED') {
-        await this.channel.track({ user_id: userId, online_at: new Date().toISOString() });
-      }
-    });
-    return this.channel;
-  },
-
-  leavePresence() {
-    if (this.channel) supabase.removeChannel(this.channel);
-  },
-};
-
-// ─── EDGE FUNCTION: send-push (deploy to supabase/functions/send-push/index.ts)
-export const EDGE_FUNCTION_PUSH = `
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-
-serve(async (req) => {
-  const { user_id, title, body, data } = await req.json();
-  const supabase = createClient(Deno.env.get('SUPABASE_URL'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));
-  const { data: profile } = await supabase.from('profiles').select('push_token,push_notifs').eq('id', user_id).single();
-  if (!profile?.push_token || !profile?.push_notifs) return new Response('No token', { status: 200 });
-  const res = await fetch('https://exp.host/--/api/v2/push/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: profile.push_token, title, body, data, sound: 'default' }),
-  });
-  return new Response(await res.text(), { status: 200 });
-});
-`;
+export default auth

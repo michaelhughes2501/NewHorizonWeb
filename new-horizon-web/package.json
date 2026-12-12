@@ -6,7 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server.js",
+    "lint": "eslint src/ server/ scripts/ api/ server.js",
+    "dev:api": "node --env-file-if-exists=.env.server server.js",
+    "test": "node --test \"server/__tests__/*.test.js\"",
+    "migrate": "node scripts/migrate-neon.mjs"
+  },
+  "engines": {
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.56.0",
@@ -17,5 +25,26 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
     "vite": "^8.4.2"
+    "@aws-sdk/client-s3": "^3.1183.0",
+    "@neon/auth": "^0.8.2",
+    "@vercel/analytics": "^2.0.1",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "jose": "^6.2.18",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/vite": "^4.1.14",
+    "@vitejs/plugin-react": "^6.1.0",
+    "eslint": "^10.13.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.13.0",
+    "tailwindcss": "^4.1.14",
+    "vite": "^8.3.5"
   }
 }

@@ -1,0 +1,77 @@
+# Dev:  docker compose up --build                  Vite dev server on http://localhost:5173
+# Prod: docker compose --profile prod up --build   Postgres, migrations, API + built site on :3000
+#       Put NEON_AUTH_BASE_URL and NEON_AUTH_JWKS_URL (your Neon Auth project) in .env.server;
+#       the server refuses to start without them and names what is missing.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: new-horizon-web-dev
+    ports:
+      - "5173:5173"
+    environment:
+      - NODE_ENV=development
+    volumes:
+      - ./src:/app/src
+      - ./public:/app/public
+      - /app/node_modules
+    networks:
+      - new-horizon-web
+
+  db:
+    profiles: [prod]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: new_horizons
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d new_horizons"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - new-horizon-web
+
+  migrate:
+    profiles: [prod]
+    build: .
+    command: ["node", "scripts/migrate-neon.mjs"]
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/new_horizons
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - new-horizon-web
+
+  web:
+    profiles: [prod]
+    build:
+      context: .
+      args:
+        VITE_NEON_AUTH_URL: ${VITE_NEON_AUTH_URL:-}
+        VITE_ADMIN_EMAILS: ${VITE_ADMIN_EMAILS:-}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    env_file:
+      - path: .env.server
+        required: false
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/new_horizons
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - new-horizon-web
+
+volumes:
+  db-data:
+
+networks:
+  new-horizon-web:
+    driver: bridge
