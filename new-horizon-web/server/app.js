@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import express from 'express'
-import rateLimit from 'express-rate-limit'
+import { rateLimit } from 'express-rate-limit'
 import { createApiRouter } from './api.js'
 
 // Builds the web server: the JSON API under /api and, when distDir is given,

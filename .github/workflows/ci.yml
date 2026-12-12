@@ -4,6 +4,7 @@ permissions:
   contents: read
 jobs:
   build:
+    name: Lint, test, build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -16,7 +17,49 @@ jobs:
           cache: 'npm'
           cache-dependency-path: new-horizon-web/package-lock.json
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
+
+  migrations:
+    name: Migrations build a fresh database and re-run cleanly
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: new_horizons
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      VITE_SUPABASE_URL: placeholder
-      VITE_SUPABASE_ANON_KEY: placeholder
+      DATABASE_URL: postgresql://app:app@localhost:5432/new_horizons
+    defaults:
+      run:
+        working-directory: new-horizon-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: new-horizon-web/package-lock.json
+      - run: npm ci
+      - run: npm run migrate
+      - name: Second run applies nothing
+        run: npm run migrate | tee out.txt && ! grep -q '^apply' out.txt
+      - name: Re-applying the baseline on a built database is harmless
+        run: PGPASSWORD=app psql -h localhost -U app -d new_horizons -v ON_ERROR_STOP=1 -q -f neon/migrations/001_baseline.sql
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: new-horizon-web
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t new-horizon-web .
+      - run: docker build -f Dockerfile.dev -t new-horizon-web-dev .

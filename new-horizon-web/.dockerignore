@@ -1,0 +1,10 @@
+# Keep secrets and local artifacts out of the build context and image.
+.env
+.env.*
+!.env.example
+!.env.server.example
+node_modules
+dist
+.git
+coverage
+*.log

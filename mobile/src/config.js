@@ -10,4 +10,5 @@ export const AUTH_URL = strip(process.env.EXPO_PUBLIC_NEON_AUTH_URL)
 
 export const BACKEND_READY = Boolean(API_URL && AUTH_URL)
 export const PRIVACY_URL = WEB_URL ? `${WEB_URL}/privacy` : ''
+export const TERMS_URL = WEB_URL ? `${WEB_URL}/terms` : ''
 export const DELETE_INFO_URL = WEB_URL ? `${WEB_URL}/delete-account` : ''

@@ -34,7 +34,8 @@
     "scheme": "newhorizon",
     "description": "A community for returning citizens to connect, find fair-chance work and rebuild.",
     "plugins": [
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "expo-status-bar"
     ]
   }
 }

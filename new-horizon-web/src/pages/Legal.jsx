@@ -1,17 +1,17 @@
-// Public pages the app stores link to: the privacy policy and how to delete
-// an account. Both are reachable without signing in.
+// Public pages the app stores link to: the terms of use, the privacy policy
+// and how to delete an account. All are reachable without signing in.
 import { Link } from "react-router-dom";
 
 const SUPPORT_EMAIL = (import.meta.env.VITE_SUPPORT_EMAIL || "").trim();
 const UPDATED = "November 30, 2026";
 
-function Shell({ title, children }) {
+function Shell({ title, updated = UPDATED, children }) {
   return (
     <main className="min-h-screen bg-slate-950 text-slate-300 px-6 py-16">
       <article className="max-w-2xl mx-auto leading-relaxed">
         <p className="text-amber-500 text-xs tracking-widest uppercase">New Horizon</p>
         <h1 className="mt-2 text-3xl font-semibold text-white tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-slate-500">Last updated {UPDATED}</p>
+        <p className="mt-2 text-sm text-slate-500">Last updated {updated}</p>
         <div className="mt-8 space-y-6 text-base">{children}</div>
         <p className="mt-12 text-sm">
           <Link to="/" className="text-amber-400 hover:text-amber-300">Back to New Horizon</Link>
@@ -126,6 +126,65 @@ export function DeleteAccount() {
       <p>
         Contact us at <Contact /> from the email address on your account, and we&rsquo;ll delete it for you.
       </p>
+    </Shell>
+  );
+}
+
+// Apple 1.2 and Google Play's user-generated content policy ask apps where
+// members post and message to publish rules that define objectionable content
+// and to have members accept them when they join.
+export function TermsOfUse() {
+  return (
+    <Shell title="Terms of use and community rules" updated="December 9, 2026">
+      <p>
+        New Horizon is a community for people coming home after incarceration and the people who stand with them. By
+        creating an account or using the website or phone app, you agree to these terms and to our{" "}
+        <Link to="/privacy" className="text-amber-400 hover:text-amber-300">privacy policy</Link>.
+      </p>
+
+      <H2>Who can join</H2>
+      <p>You must be 18 or older. One account per person, using your own name and an email address you control.</p>
+
+      <H2>Community rules</H2>
+      <p>There is no tolerance for objectionable content or abusive members. Do not post, send or share:</p>
+      <ul className="list-disc pl-6 space-y-2">
+        <li>Harassment, bullying, threats, or hate based on race, ethnicity, religion, gender, sexual orientation, disability or record.</li>
+        <li>Sexual content, nudity, or anything that sexualizes minors.</li>
+        <li>Violence, glorification of crime, or encouragement of self-harm.</li>
+        <li>Offers or requests for drugs, weapons or other illegal goods and services.</li>
+        <li>Scams, spam, or attempts to get money, passwords or personal details from other members.</li>
+        <li>Another person&rsquo;s private information, such as their address, case details or photos, without their consent.</li>
+        <li>Pretending to be someone else, including staff, employers or officials.</li>
+      </ul>
+
+      <H2>Reporting, blocking and moderation</H2>
+      <p>
+        You can report or block any member from their profile or a chat, and report any message. Moderators review
+        reports within 24 hours, remove content that breaks these rules, and suspend or remove members who post it. A
+        word filter also stops some abusive language before it is posted.
+      </p>
+
+      <H2>Your content</H2>
+      <p>
+        You keep ownership of what you post. You let us show it to other members so the community works. Your offense
+        category is never shown to other members. You can delete your account and its data at any time; see{" "}
+        <Link to="/delete-account" className="text-amber-400 hover:text-amber-300">how to delete your account</Link>.
+      </p>
+
+      <H2>Jobs and listings</H2>
+      <p>
+        Jobs come from employers and partners. We do our best to keep them accurate but can&rsquo;t promise that every
+        listing is current or that any employer will hire you.
+      </p>
+
+      <H2>Ending access</H2>
+      <p>
+        We may suspend or close accounts that break these rules or put other members at risk. You can stop using New
+        Horizon and delete your account at any time.
+      </p>
+
+      <H2>Contact</H2>
+      <p>Questions or concerns: <Contact />.</p>
     </Shell>
   );
 }

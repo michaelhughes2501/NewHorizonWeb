@@ -15,7 +15,7 @@ Top-level `.jsx` files (`admin-dashboard.jsx`, `mobile-app.jsx`, `notification-s
 - Neon Auth (`@neon/auth`, Supabase-style adapter) for sign-in
 - Express 5 + `pg` API in `new-horizon-web/server/`, verifying Neon Auth JWTs with `jose`
 - Live updates: Postgres NOTIFY triggers → Server-Sent Events (`/api/events`)
-- Schema changes: `new-horizon-web/neon/migrations/*.sql` (applied with `scripts/migrate-neon.mjs`). The `database-schema.sql` files are the old Supabase schema, kept for reference only.
+- Schema: `new-horizon-web/neon/migrations/*.sql`, applied in order with `scripts/migrate-neon.mjs`. `001_baseline.sql` is the full base schema taken from production (Dec 2026) and builds a fresh database; every statement in it is safe to re-run. The `database-schema.sql` files are the old Supabase schema, kept for reference only.
 - ES modules; Node version requirement and exact package versions are pinned in `new-horizon-web/package.json` — check there if anything below drifts.
 
 ## Commands (run inside `new-horizon-web/`)
@@ -87,7 +87,17 @@ NewHorizonWeb/
 
 ## CI / automation
 
-`.github/dependabot.yml` keeps dependencies fresh (groups: `react`/`react-dom`/`react-router`, `vite`/`@vitejs/*`) on a weekly cadence; GitHub Actions are also updated weekly. No lint/test/deploy workflows are wired up yet — add them when the project is ready.
+`.github/dependabot.yml` keeps dependencies fresh (groups: `react`/`react-dom`/`react-router`, `vite`/`@vitejs/*`) on a weekly cadence; GitHub Actions are also updated weekly. `ci.yml` runs lint, the API tests and the build; builds a fresh Postgres from `neon/migrations` and checks a second run applies nothing; and builds both Docker images.
+
+## Docker
+
+```bash
+cd new-horizon-web
+docker compose up --build                   # Vite dev server on :5173
+docker compose --profile prod up --build    # Postgres + migrations + API and built site on :3000
+```
+
+The `prod` profile reads `NEON_AUTH_BASE_URL` and `NEON_AUTH_JWKS_URL` from `.env.server`; the server refuses to start without them. `.dockerignore` keeps `.env*` files out of images.
 
 ## VS Code
 

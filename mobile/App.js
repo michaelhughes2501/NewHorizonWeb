@@ -18,7 +18,7 @@ import {
   Alert, ActivityIndicator, Switch, Modal, Linking, RefreshControl,
   SafeAreaView,
 } from 'react-native';
-import { API_URL, AUTH_URL, BACKEND_READY, PRIVACY_URL, DELETE_INFO_URL } from './src/config';
+import { API_URL, AUTH_URL, BACKEND_READY, PRIVACY_URL, TERMS_URL, DELETE_INFO_URL } from './src/config';
 import { createAuth } from './src/auth';
 import { createApi } from './src/api';
 
@@ -316,6 +316,7 @@ function AuthScreen({ onSignedIn }) {
             {mode === 'register' && (
               <Text style={{ fontSize: 12, color: T.slate, textAlign: 'center', marginTop: 12, lineHeight: 18 }}>
                 By creating an account you confirm you're 18 or older and agree to our{' '}
+                <Text style={{ color: T.gold, fontWeight: '600' }} onPress={() => openLink(TERMS_URL)}>terms of use</Text> and{' '}
                 <Text style={{ color: T.gold, fontWeight: '600' }} onPress={() => openLink(PRIVACY_URL)}>privacy policy</Text>.
               </Text>
             )}
@@ -921,6 +922,9 @@ function ProfileTab({ user, setUser, onLogout, onAccountDeleted, refreshKey }) {
           ))}
           <TouchableOpacity onPress={() => openLink(PRIVACY_URL)} style={{ paddingVertical: 12 }}>
             <Text style={{ fontSize: 14, color: T.gold, fontWeight: '500' }}>Privacy policy ›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => openLink(TERMS_URL)} style={{ paddingVertical: 12 }}>
+            <Text style={{ fontSize: 14, color: T.gold, fontWeight: '500' }}>Terms of use ›</Text>
           </TouchableOpacity>
         </Card>
 
