@@ -21,6 +21,10 @@ import {
 import { API_URL, AUTH_URL, BACKEND_READY, PRIVACY_URL, TERMS_URL, DELETE_INFO_URL } from './src/config';
 import { createAuth } from './src/auth';
 import { createApi } from './src/api';
+import { FEED_FILTERS, POST_CATEGORIES, validatePost, filterPosts, likeCountOf, toggleSetMember } from './src/feed';
+import { detectScam, validateOutgoingMessage, pickStarters, MESSAGE_MAX } from './src/safety';
+import { commonGroundText } from './src/match';
+import { RESOURCE_CATEGORIES, detectTopic, categoryFor, isSafeResourceUrl } from './src/resources';
 
 // ─── CONFIG ────────────────────────────────────────────────────────────────────
 const { width: W } = Dimensions.get('window');
@@ -199,7 +203,7 @@ function ReportSheet({ target, onClose, onBlock }) {
         <SafeAreaView style={{ flex: 1, backgroundColor: T.white }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: T.mist }}>
             <Text style={{ fontFamily: font.display, fontSize: 22, fontWeight: '600' }}>
-              {target.type === 'message' ? 'Report message' : `Report ${target.name || 'member'}`}
+              {target.type === 'message' ? 'Report message' : target.type === 'post' ? 'Report post' : `Report ${target.name || 'member'}`}
             </Text>
             <TouchableOpacity onPress={onClose} accessibilityLabel="Close"><Text style={{ fontSize: 22, color: T.slate }}>×</Text></TouchableOpacity>
           </View>
@@ -362,7 +366,7 @@ function HomeTab({ user, onNavigate, counts }) {
     { icon: '♡', label: 'Connect', tab: 'Connect', color: T.rose },
     { icon: '💼', label: 'Jobs', tab: 'Jobs', color: T.success },
     { icon: '🔔', label: 'Alerts', tab: 'Notifications', color: T.info },
-    { icon: '◯', label: 'Profile', tab: 'Profile', color: T.gold },
+    { icon: '🧭', label: 'Find help', tab: 'Help', color: T.gold },
   ];
 
   return (
@@ -401,10 +405,16 @@ function HomeTab({ user, onNavigate, counts }) {
           ))}
         </View>
 
-        <Text style={{ fontSize: 16, fontWeight: '600', color: T.charcoal, marginBottom: 14 }}>From the community</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <Text style={{ fontSize: 16, fontWeight: '600', color: T.charcoal }}>From the community</Text>
+          <TouchableOpacity onPress={() => onNavigate('Community')} accessibilityRole="button">
+            <Text style={{ fontSize: 13, color: T.gold, fontWeight: '600' }}>See all ›</Text>
+          </TouchableOpacity>
+        </View>
         {posts.length === 0 && <Text style={{ fontSize: 13, color: T.slate, marginBottom: 12 }}>No stories yet. Check back soon.</Text>}
         {posts.slice(0, 5).map((p) => (
-          <Card key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+          <TouchableOpacity key={p.id} activeOpacity={0.8} onPress={() => onNavigate('Community')}>
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
             <Avatar initials={initialsOf(p.author?.name)} size={36} color={T.slate} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 13, color: T.charcoal }} numberOfLines={2}>
@@ -413,6 +423,7 @@ function HomeTab({ user, onNavigate, counts }) {
             </View>
             <Text style={{ fontSize: 11, color: T.slate }}>{timeOf(p.published_at || p.created_at)}</Text>
           </Card>
+          </TouchableOpacity>
         ))}
 
         <View style={{ backgroundColor: T.charcoal, borderRadius: 16, padding: 20, marginTop: 8 }}>
@@ -493,6 +504,9 @@ function ConnectTab({ user, onMessage, onSafety, refreshKey }) {
                 <MoreButton label={`Options for ${u.name}`} onPress={() => onSafety({ userId: u.id, name: u.name })} />
               </View>
               {u.bio ? <Text style={{ fontSize: 14, color: T.slate, lineHeight: 20, marginBottom: 12 }}>{u.bio}</Text> : null}
+              {commonGroundText(user, u) ? (
+                <Text style={{ fontSize: 12, color: T.success, fontWeight: '600', marginBottom: 10 }}>✦ {commonGroundText(user, u)}</Text>
+              ) : null}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
                 {(u.interests || []).map((tag) => <Badge key={tag} label={tag} />)}
               </View>
@@ -518,6 +532,7 @@ function MessagesTab({ user, initialPeer, onSafety, onReport, refreshKey, onRead
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef(null);
+  const starters = useMemo(() => pickStarters(3), [activePeer?.id]);
 
   useEffect(() => { if (initialPeer) setActivePeer(initialPeer); }, [initialPeer]);
 
@@ -538,9 +553,11 @@ function MessagesTab({ user, initialPeer, onSafety, onReport, refreshKey, onRead
     return () => { alive = false; clearInterval(timer); };
   }, [activePeer, refreshKey, onRead]);
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (override) => {
+    const text = (typeof override === 'string' ? override : input).trim();
     if (!text || sending) return;
+    const problem = validateOutgoingMessage(text);
+    if (problem) { Alert.alert('Your message was not sent', problem); return; }
     setSending(true);
     try {
       const msg = await api.send(activePeer.id, text);
@@ -578,15 +595,34 @@ function MessagesTab({ user, initialPeer, onSafety, onReport, refreshKey, onRead
       <FlatList ref={scrollRef} data={messages} keyExtractor={(m) => m.id}
         contentContainerStyle={{ padding: 16, gap: 10 }}
         onContentSizeChange={() => scrollRef.current?.scrollToEnd()}
-        ListEmptyComponent={<Empty text={`Say hello to ${activePeer.name}. Be kind; members can report or block anyone.`} />}
+        ListEmptyComponent={
+          <View>
+            <Empty text={`Say hello to ${activePeer.name}. Be kind; members can report or block anyone.`} />
+            <View style={{ marginTop: 20, gap: 8, alignItems: 'center' }}>
+              <Text style={{ fontSize: 12, color: T.slate, fontWeight: '600' }}>Not sure what to say? Tap one to send it.</Text>
+              {starters.map((q) => (
+                <TouchableOpacity key={q} onPress={() => send(q)} disabled={sending} accessibilityRole="button"
+                  style={{ borderWidth: 1, borderColor: T.gold + '60', backgroundColor: T.white, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8, maxWidth: W * 0.85 }}>
+                  <Text style={{ fontSize: 13, color: T.charcoal }}>{q}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        }
         renderItem={({ item: m }) => {
           const mine = m.sender_id === user.id;
+          const scam = mine ? null : detectScam(m.content);
           return (
             <TouchableOpacity activeOpacity={1} onLongPress={() => reportMessage(m)} delayLongPress={400}
               style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', marginBottom: 6 }}>
               <View style={{ backgroundColor: mine ? T.gold : T.white, padding: 12, borderRadius: 18, borderBottomRightRadius: mine ? 4 : 18, borderBottomLeftRadius: mine ? 18 : 4, maxWidth: W * 0.7, borderWidth: mine ? 0 : 1, borderColor: T.mist }}>
                 <Text style={{ color: mine ? T.white : T.charcoal, fontSize: 14, lineHeight: 20 }}>{m.content}</Text>
                 <Text style={{ fontSize: 10, color: mine ? 'rgba(255,255,255,.7)' : T.slate, marginTop: 4, textAlign: 'right' }}>{clockOf(m.created_at)}</Text>
+                {scam?.flagged ? (
+                  <View style={{ marginTop: 8, backgroundColor: T.roseL, borderRadius: 10, padding: 8 }}>
+                    <Text style={{ fontSize: 11, color: T.rose, lineHeight: 16 }}>⚠ {scam.reason} Long-press to report.</Text>
+                  </View>
+                ) : null}
               </View>
             </TouchableOpacity>
           );
@@ -595,7 +631,7 @@ function MessagesTab({ user, initialPeer, onSafety, onReport, refreshKey, onRead
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={{ flexDirection: 'row', padding: 12, backgroundColor: T.white, borderTopWidth: 1, borderTopColor: T.mist, gap: 10, alignItems: 'flex-end' }}>
-          <TextInput value={input} onChangeText={setInput} placeholder="Write a message..." multiline maxLength={2000} style={{ ...styles.input, flex: 1, maxHeight: 100 }} placeholderTextColor={T.slate} />
+          <TextInput value={input} onChangeText={setInput} placeholder="Write a message..." multiline maxLength={MESSAGE_MAX} style={{ ...styles.input, flex: 1, maxHeight: 100 }} placeholderTextColor={T.slate} />
           <TouchableOpacity onPress={send} disabled={sending} accessibilityLabel="Send message" style={{ backgroundColor: T.gold, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', opacity: sending ? 0.6 : 1 }}>
             <Text style={{ color: T.white, fontSize: 16 }}>↑</Text>
           </TouchableOpacity>
@@ -792,8 +828,278 @@ function NotificationsTab({ onChanged }) {
   );
 }
 
+// ─── COMMUNITY TAB (feed) ──────────────────────────────────────────────────────
+// Ported from the weaker apps' Feed ("The Yard") and Community screens, wired
+// to the real /api/posts routes instead of demo data.
+function CommunityTab({ user, onSafety, onReport, refreshKey }) {
+  const [posts, setPosts] = useState(null);
+  const [filter, setFilter] = useState('All');
+  const [liked, setLiked] = useState(new Set());
+  const [refreshing, setRefreshing] = useState(false);
+  const [open, setOpen] = useState(null);
+  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState({ title: '', content: '', category: 'Story' });
+  const [posting, setPosting] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setPosts(await api.feed(50));
+    } catch (e) {
+      setPosts((p) => p || []);
+      showError('Could not load the community feed', e);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load, refreshKey]);
+
+  const toggleLike = async (post) => {
+    const was = liked.has(post.id);
+    setLiked((s) => toggleSetMember(s, post.id));
+    try {
+      if (was) await api.unlikePost(post.id); else await api.likePost(post.id);
+    } catch (e) {
+      setLiked((s) => toggleSetMember(s, post.id));
+      showError('That did not save', e);
+    }
+  };
+
+  const openPost = async (post) => {
+    setOpen(post);
+    try {
+      const full = await api.post(post.id);
+      setOpen((cur) => (cur && cur.id === post.id ? full : cur));
+    } catch {
+      // Keep showing what the list already had.
+    }
+  };
+
+  const submit = async () => {
+    const problem = validatePost(draft);
+    if (problem) { Alert.alert('Almost there', problem); return; }
+    setPosting(true);
+    try {
+      const created = await api.createPost(draft);
+      setComposing(false);
+      setDraft({ title: '', content: '', category: 'Story' });
+      if (created?.is_published) setPosts((p) => [created, ...(p || [])]);
+      else Alert.alert('Thanks for sharing', 'Your post was sent. It will show in the feed once it is published.');
+    } catch (e) {
+      showError('Your post was not shared', e);
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const postOptions = (post) => {
+    const theirs = post.author?.id && post.author.id !== user.id;
+    Alert.alert(post.title || 'Post', undefined, [
+      { text: 'Report post', onPress: () => onReport({ type: 'post', id: post.id, userId: theirs ? post.author.id : null, name: post.author?.name }) },
+      ...(theirs ? [{ text: `Block ${post.author.name || 'author'}`, style: 'destructive', onPress: () => onSafety({ userId: post.author.id, name: post.author.name, onBlocked: () => setOpen(null) }) }] : []),
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const shown = filterPosts(posts, filter);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: T.ivory }}>
+      <View style={{ backgroundColor: T.white, paddingTop: T.statusBar + 8, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: font.display, fontSize: 26, fontWeight: '300', color: T.charcoal }}>Community</Text>
+            <Text style={{ fontSize: 13, color: T.slate, marginTop: 2 }}>What members are sharing</Text>
+          </View>
+          <GoldButton title="Share" small onPress={() => setComposing(true)} />
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
+          {FEED_FILTERS.map((c) => (
+            <TouchableOpacity key={c} onPress={() => setFilter(c)} accessibilityRole="button" accessibilityState={{ selected: filter === c }}
+              style={{ backgroundColor: filter === c ? T.gold : T.ivory, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, marginRight: 8, borderWidth: 1, borderColor: filter === c ? T.gold : T.mist }}>
+              <Text style={{ color: filter === c ? T.white : T.slate, fontSize: 13, fontWeight: filter === c ? '600' : '400' }}>{c}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+
+      {posts === null ? <Loading /> : (
+        <FlatList
+          data={shown}
+          keyExtractor={(p) => p.id}
+          contentContainerStyle={{ padding: 16, paddingBottom: T.tabBar + 20 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={T.gold} />}
+          ListEmptyComponent={<Empty text={filter === 'All' ? 'No stories yet. Be the first to share one.' : `No ${filter} posts yet.`} />}
+          renderItem={({ item: p }) => {
+            const isLiked = liked.has(p.id);
+            return (
+              <Card style={{ marginBottom: 14 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                  <Avatar initials={initialsOf(p.author?.name)} size={40} color={T.charcoal} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: '600', fontSize: 15, color: T.charcoal }}>{p.author?.name}</Text>
+                    <Text style={{ fontSize: 12, color: T.slate }}>{timeOf(p.published_at || p.created_at)}</Text>
+                  </View>
+                  <Badge label={p.category || 'Story'} />
+                  <MoreButton label="Post options" onPress={() => postOptions(p)} />
+                </View>
+                <TouchableOpacity activeOpacity={0.8} onPress={() => openPost(p)} accessibilityRole="button" accessibilityLabel={`Read ${p.title}`}>
+                  <Text style={{ fontSize: 16, fontWeight: '600', color: T.charcoal, marginBottom: 6 }}>{p.img ? `${p.img} ` : ''}{p.title}</Text>
+                  <Text style={{ fontSize: 14, color: T.slate, lineHeight: 21 }} numberOfLines={4}>{p.excerpt || p.content}</Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: T.mist, gap: 16 }}>
+                  <Text style={{ fontSize: 13, color: isLiked ? T.rose : T.slate, fontWeight: '600' }}>{isLiked ? '♥' : '♡'} {likeCountOf(p, isLiked)}</Text>
+                  <Text style={{ fontSize: 13, color: T.slate, fontWeight: '600' }}>💬 {p.comments || 0}</Text>
+                  {p.readTime ? <Text style={{ fontSize: 12, color: T.slate }}>{p.readTime} read</Text> : null}
+                  <View style={{ flex: 1 }} />
+                  <TouchableOpacity onPress={() => toggleLike(p)} accessibilityRole="button" accessibilityLabel={isLiked ? 'Respect shown' : 'Show respect'} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                    <Text style={{ fontSize: 13, color: isLiked ? T.rose : T.gold, fontWeight: '700' }}>{isLiked ? 'Respect shown' : 'Show respect'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </Card>
+            );
+          }}
+        />
+      )}
+
+      <Modal visible={!!open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(null)}>
+        {open && (
+          <SafeAreaView style={{ flex: 1, backgroundColor: T.white }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+              <Badge label={open.category || 'Story'} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <MoreButton label="Post options" onPress={() => postOptions(open)} />
+                <TouchableOpacity onPress={() => setOpen(null)} accessibilityLabel="Close"><Text style={{ fontSize: 22, color: T.slate }}>×</Text></TouchableOpacity>
+              </View>
+            </View>
+            <ScrollView contentContainerStyle={{ padding: 20 }}>
+              <Text style={{ fontFamily: font.display, fontSize: 24, fontWeight: '600', color: T.charcoal, marginBottom: 8 }}>{open.title}</Text>
+              <Text style={{ fontSize: 13, color: T.slate, marginBottom: 18 }}>{[open.author?.name, timeOf(open.published_at || open.created_at)].filter(Boolean).join(' · ')}</Text>
+              <Text style={{ fontSize: 15, color: T.charcoal, lineHeight: 24 }}>{open.content}</Text>
+              <View style={{ marginTop: 24 }}>
+                <GoldButton title={liked.has(open.id) ? 'Respect shown ♥' : 'Show respect'} outline={liked.has(open.id)} onPress={() => toggleLike(open)} />
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        )}
+      </Modal>
+
+      <Modal visible={composing} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setComposing(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: T.white }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+            <Text style={{ fontFamily: font.display, fontSize: 22, fontWeight: '600' }}>Share with the community</Text>
+            <TouchableOpacity onPress={() => setComposing(false)} accessibilityLabel="Close"><Text style={{ fontSize: 22, color: T.slate }}>×</Text></TouchableOpacity>
+          </View>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+            <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }} keyboardShouldPersistTaps="handled">
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {POST_CATEGORIES.map((c) => (
+                  <TouchableOpacity key={c} onPress={() => setDraft((d) => ({ ...d, category: c }))} accessibilityRole="radio" accessibilityState={{ selected: draft.category === c }}
+                    style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: draft.category === c ? T.gold : T.mist, backgroundColor: draft.category === c ? T.gold + '15' : T.white }}>
+                    <Text style={{ fontSize: 13, color: draft.category === c ? T.gold : T.slate, fontWeight: draft.category === c ? '600' : '400' }}>{c}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View>
+                <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Title</Text>
+                <TextInput value={draft.title} onChangeText={(v) => setDraft((d) => ({ ...d, title: v }))} maxLength={200} placeholder="A milestone, a tip, a question..." placeholderTextColor={T.slate} style={styles.input} />
+              </View>
+              <View>
+                <Text style={{ fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Your post</Text>
+                <TextInput value={draft.content} onChangeText={(v) => setDraft((d) => ({ ...d, content: v }))} multiline maxLength={20000} placeholder="Share what's on your mind." placeholderTextColor={T.slate} style={{ ...styles.input, height: 160 }} textAlignVertical="top" />
+              </View>
+              <View style={{ backgroundColor: T.infoL, padding: 12, borderRadius: 10 }}>
+                <Text style={{ fontSize: 12, color: T.info, lineHeight: 18 }}>ℹ Posts are public to members. Leave out details you want to keep private, like your case or where you live.</Text>
+              </View>
+              <GoldButton title="Share post" onPress={submit} loading={posting} />
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
+    </View>
+  );
+}
+
+// ─── HELP TAB (resources + guide) ──────────────────────────────────────────────
+// Ported from the weaker app's Resources and AI Assistant screens. The guide
+// runs on the phone with no AI service or key: it matches a question to a
+// topic and shows the right resources and app tabs.
+function HelpTab({ onNavigate }) {
+  const [question, setQuestion] = useState('');
+  const [topic, setTopic] = useState(null);
+
+  const ask = () => {
+    if (!question.trim()) return;
+    setTopic(detectTopic(question));
+  };
+
+  const match = topic ? categoryFor(topic) : null;
+  const ordered = match ? [match, ...RESOURCE_CATEGORIES.filter((c) => c.key !== match.key)] : RESOURCE_CATEGORIES;
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: T.ivory }} contentContainerStyle={{ paddingBottom: T.tabBar + 20 }} keyboardShouldPersistTaps="handled">
+      <Header title="Find help" subtitle="Reentry resources, all in one place."
+        right={<TouchableOpacity onPress={() => onNavigate('Home')} accessibilityLabel="Back to Home"><Text style={{ fontSize: 13, color: T.gold, fontWeight: '600' }}>Done</Text></TouchableOpacity>} />
+      <View style={{ padding: 20 }}>
+        <Card>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: T.charcoal, marginBottom: 8 }}>What do you need help with?</Text>
+          <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+            <TextInput value={question} onChangeText={setQuestion} onSubmitEditing={ask} returnKeyType="search" maxLength={300}
+              placeholder="For example: finding a place to rent" placeholderTextColor={T.slate} style={{ ...styles.input, flex: 1 }} />
+            <GoldButton title="Go" small onPress={ask} />
+          </View>
+          {topic ? (
+            <View style={{ marginTop: 12, backgroundColor: T.gold + '10', borderRadius: 10, padding: 12 }}>
+              {match ? (
+                <>
+                  <Text style={{ fontSize: 13, color: T.charcoal, fontWeight: '600', marginBottom: 4 }}>{match.emoji} {match.title}</Text>
+                  <Text style={{ fontSize: 13, color: T.slate, lineHeight: 19 }}>{match.tip}</Text>
+                  {match.tab ? (
+                    <TouchableOpacity onPress={() => onNavigate(match.tab)} style={{ marginTop: 8 }} accessibilityRole="button">
+                      <Text style={{ fontSize: 13, color: T.gold, fontWeight: '600' }}>Open {match.tab} ›</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={{ fontSize: 13, color: T.slate, lineHeight: 19 }}>
+                  We couldn’t match that to a topic. Browse the resources below, or ask the community in the Community tab.
+                </Text>
+              )}
+            </View>
+          ) : null}
+        </Card>
+
+        {ordered.map((cat) => (
+          <View key={cat.key} style={{ marginTop: 12 }}>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: T.gold, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 }}>{cat.emoji}  {cat.title}</Text>
+            {cat.resources.filter((r) => isSafeResourceUrl(r.url)).map((r) => (
+              <TouchableOpacity key={r.name} onPress={() => openLink(r.url)} activeOpacity={0.8} accessibilityRole="link" accessibilityLabel={`Open ${r.name}`}>
+                <Card style={{ marginBottom: 10 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '600', color: T.charcoal, marginBottom: 4 }}>{r.name}</Text>
+                  <Text style={{ fontSize: 13, color: T.slate, lineHeight: 18 }}>{r.description}</Text>
+                  <Text style={{ fontSize: 12, color: T.gold, fontWeight: '600', marginTop: 8 }}>Open website ↗</Text>
+                </Card>
+              </TouchableOpacity>
+            ))}
+            {cat.tab ? (
+              <TouchableOpacity onPress={() => onNavigate(cat.tab)} accessibilityRole="button">
+                <Card style={{ marginBottom: 10, flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={{ flex: 1, fontSize: 14, color: T.charcoal }}>{cat.tip}</Text>
+                  <Text style={{ color: T.gold, fontSize: 16, marginLeft: 8 }}>›</Text>
+                </Card>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ))}
+
+        <Text style={{ fontSize: 11, color: T.slate, textAlign: 'center', marginTop: 12, lineHeight: 16 }}>
+          These are outside websites. New Horizon doesn’t run them. If you’re in danger, call 911.
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
+
 // ─── PROFILE TAB ───────────────────────────────────────────────────────────────
-function ProfileTab({ user, setUser, onLogout, onAccountDeleted, refreshKey }) {
+function ProfileTab({ user, setUser, onLogout, onAccountDeleted, refreshKey, onNavigate }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ bio: '', state: '', interests: '' });
   const [saving, setSaving] = useState(false);
@@ -929,6 +1235,30 @@ function ProfileTab({ user, setUser, onLogout, onAccountDeleted, refreshKey }) {
         </Card>
 
         <Card>
+          <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600', marginBottom: 8 }}>Notifications</Text>
+          {[
+            ['Push notifications on this phone', 'push_notifs'],
+            ['Email me about messages and matches', 'email_notifs'],
+          ].map(([lbl, key]) => (
+            <View key={key} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: T.mist }}>
+              <Text style={{ fontSize: 14, color: T.charcoal, flex: 1, paddingRight: 12 }}>{lbl}</Text>
+              <Switch value={user?.[key] !== false} onValueChange={(v) => toggle(key, v)} trackColor={{ false: T.mist, true: T.gold }} thumbColor={T.white} />
+            </View>
+          ))}
+        </Card>
+
+        <TouchableOpacity onPress={() => onNavigate?.('Help')} activeOpacity={0.8} accessibilityRole="button">
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text style={{ fontSize: 22 }}>🧭</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: T.charcoal }}>Help & resources</Text>
+              <Text style={{ fontSize: 12, color: T.slate, marginTop: 2 }}>Housing, jobs, legal aid and support lines</Text>
+            </View>
+            <Text style={{ color: T.gold, fontSize: 16 }}>›</Text>
+          </Card>
+        </TouchableOpacity>
+
+        <Card>
           <Text style={{ fontFamily: font.display, fontSize: 20, fontWeight: '600', marginBottom: 8 }}>Blocked members</Text>
           {blocked.length === 0 ? (
             <Text style={{ fontSize: 13, color: T.slate }}>You haven't blocked anyone. Use ••• on a member to block or report them.</Text>
@@ -962,6 +1292,7 @@ function ProfileTab({ user, setUser, onLogout, onAccountDeleted, refreshKey }) {
 const TABS = [
   { id: 'Home', icon: '⊞', label: 'Home' },
   { id: 'Connect', icon: '♡', label: 'Connect' },
+  { id: 'Community', icon: '✦', label: 'Community' },
   { id: 'Messages', icon: '✉', label: 'Messages' },
   { id: 'Jobs', icon: '💼', label: 'Jobs' },
   { id: 'Profile', icon: '◯', label: 'Profile' },
@@ -1082,7 +1413,9 @@ export default function App() {
     Messages: <MessagesTab user={user} initialPeer={chatPeer} onSafety={openSafety} onReport={setReportTarget} refreshKey={refreshKey} onRead={refreshCounts} />,
     Jobs: <JobsTab />,
     Notifications: <NotificationsTab onChanged={refreshCounts} />,
-    Profile: <ProfileTab user={user} setUser={setUser} onLogout={handleLogout} onAccountDeleted={handleDeleted} refreshKey={refreshKey} />,
+    Profile: <ProfileTab user={user} setUser={setUser} onLogout={handleLogout} onAccountDeleted={handleDeleted} refreshKey={refreshKey} onNavigate={setTab} />,
+    Community: <CommunityTab user={user} onSafety={openSafety} onReport={setReportTarget} refreshKey={refreshKey} />,
+    Help: <HelpTab onNavigate={setTab} />,
   } : {}), [user, counts, chatPeer, refreshKey, openSafety, refreshCounts]);
 
   if (booting) return <Loading />;
