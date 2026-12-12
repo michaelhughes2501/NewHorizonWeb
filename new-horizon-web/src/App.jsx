@@ -11,6 +11,8 @@ import {
   ProfileService,
 } from "./services/database-service.js";
 import { DEMO_MODE } from "./lib/demoMode.js";
+import { T } from "./lib/tokens.js";
+import { RESOURCES } from "./data/resources.js";
 
 // Fonts load from index.html (with preconnect) so the browser finds them
 // before this bundle has downloaded.
@@ -35,29 +37,6 @@ const loadMockData = async () => {
   return mock;
 };
 
-// ─── DESIGN TOKENS ────────────────────────────────────────────────────────────
-const T = {
-  cream: "#F5F0E8",
-  ivory: "#FAF8F4",
-  gold: "#B8975A",
-  goldL: "#D4B07A",
-  // Deeper gold for text, buttons and focus rings on light backgrounds:
-  // 5.2:1 on cream, 5.6:1 on ivory, 5.9:1 under white text (WCAG AA). Keep gold/goldL
-  // for decoration and for gold on the dark panels.
-  goldDeep: "#7D5F28",
-  charcoal: "#1C1C1E",
-  slate: "#4A4A52",
-  mist: "#E8E4DC",
-  white: "#FFFFFF",
-  success: "#3D7A5F",
-  successL: "#EAF3E8",
-  rose: "#8B4A5A",
-  roseL: "#F5EAE8",
-  info: "#2C6FAC",
-  infoL: "#E8F0FA",
-  warn: "#7A6530",
-  warnL: "#FDF6E8",
-};
 
 const injectCSS = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -113,124 +92,6 @@ if (!document.getElementById("nh-styles")) {
 
 
 
-const RESOURCES = {
-  parole: [
-    {
-      name: "National Parole Resource Center",
-      url: "https://nationalparoleresource.org",
-      tag: "Federal",
-      desc: "State-by-state guidelines, rights, and parole board contacts.",
-      icon: "⚖️",
-    },
-    {
-      name: "Justice.gov Reentry Hub",
-      url: "https://www.justice.gov/reentry",
-      tag: "Federal",
-      desc: "Official federal programs and financial reentry assistance.",
-      icon: "🏛️",
-    },
-    {
-      name: "CSOSA Supervision Services",
-      url: "https://www.csosa.gov",
-      tag: "DC/Federal",
-      desc: "Court supervision, drug testing locations, and case manager contacts.",
-      icon: "📋",
-    },
-    {
-      name: "Restore Justice Foundation",
-      url: "https://restorejustice.org",
-      tag: "Nonprofit",
-      desc: "Legal aid, expungement help, and parole board preparation.",
-      icon: "🔓",
-    },
-  ],
-  mental: [
-    {
-      name: "SAMHSA National Helpline",
-      url: "https://www.samhsa.gov/find-help/national-helpline",
-      tag: "24/7 Free",
-      desc: "Free, confidential treatment referrals. Call 1-800-662-4357.",
-      icon: "📞",
-      urgent: true,
-    },
-    {
-      name: "Crisis Text Line",
-      url: "https://www.crisistextline.org",
-      tag: "24/7 Text",
-      desc: "Text HOME to 741741. Free crisis counseling anytime.",
-      icon: "💬",
-      urgent: true,
-    },
-    {
-      name: "988 Suicide & Crisis Lifeline",
-      url: "https://988lifeline.org",
-      tag: "Emergency",
-      desc: "Call or text 988. Chat available at 988lifeline.org.",
-      icon: "🆘",
-      urgent: true,
-    },
-    {
-      name: "Prison Policy Mental Health",
-      url: "https://www.prisonpolicy.org/mental-health",
-      tag: "Resource",
-      desc: "Evidence-based mental health resources for the formerly incarcerated.",
-      icon: "🧠",
-    },
-    {
-      name: "Authentic Connections",
-      url: "https://www.mentalhealthamerica.net/find-support-groups",
-      tag: "Peer Support",
-      desc: "Peer-led support groups run by returning citizens, for returning citizens.",
-      icon: "🤝",
-    },
-  ],
-  housing: [
-    {
-      name: "HUD Reentry Housing Program",
-      url: "https://www.hud.gov/reentry",
-      tag: "Federal",
-      desc: "Federal rental and transitional housing assistance.",
-      icon: "🏠",
-    },
-    {
-      name: "Volunteers of America",
-      url: "https://www.voa.org",
-      tag: "National",
-      desc: "Transitional housing and long-term reentry programs nationwide.",
-      icon: "🏘️",
-    },
-    {
-      name: "Homeward Bound Network",
-      url: "https://www.usich.gov/topics/reentry",
-      tag: "National",
-      desc: "Directory of sober living and transitional homes by state.",
-      icon: "📍",
-    },
-  ],
-  education: [
-    {
-      name: "Pell Grants for Incarcerated",
-      url: "https://studentaid.gov/understand-aid/types/grants/pell",
-      tag: "Federal Aid",
-      desc: "Pell Grant eligibility restored for currently and formerly incarcerated students.",
-      icon: "🎓",
-    },
-    {
-      name: "College & Community Fellowship",
-      url: "https://collegeandcommunityfellowship.org",
-      tag: "Nonprofit",
-      desc: "Supporting women with criminal legal histories in higher education.",
-      icon: "📚",
-    },
-    {
-      name: "Defy Ventures",
-      url: "https://defyventures.org",
-      tag: "Business",
-      desc: "Entrepreneurship, employment, and character training for returning citizens.",
-      icon: "💡",
-    },
-  ],
-};
 
 const SENTENCING = {
   TX: {
