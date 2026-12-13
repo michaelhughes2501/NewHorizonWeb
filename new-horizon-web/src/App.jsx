@@ -14,6 +14,7 @@ import { DEMO_MODE } from "./lib/demoMode.js";
 import { T } from "./lib/tokens.js";
 import { RESOURCES } from "./data/resources.js";
 import { flattenResources, filterResources } from "./lib/resourceFinder.js";
+import { detectScam } from "./lib/messageSafety.js";
 
 const ALL_RESOURCES = flattenResources(RESOURCES);
 
@@ -2272,6 +2273,24 @@ function MessagesPage({
                 >
                   {m.text}
                 </div>
+                {m.from !== "me" && detectScam(m.text).flagged && (
+                  <div
+                    role="note"
+                    style={{
+                      maxWidth: 360,
+                      marginTop: 6,
+                      padding: "8px 12px",
+                      borderRadius: 10,
+                      fontSize: 12,
+                      lineHeight: 1.45,
+                      background: "#FFF7E6",
+                      border: "1px solid #F5D58A",
+                      color: "#7A4B00",
+                    }}
+                  >
+                    {detectScam(m.text).reason}
+                  </div>
+                )}
                 <div
                   style={{
                     fontSize: 11,
