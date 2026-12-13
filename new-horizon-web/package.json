@@ -10,7 +10,7 @@
     "start": "node server.js",
     "lint": "eslint src/ server/ scripts/ api/ server.js",
     "dev:api": "node --env-file-if-exists=.env.server server.js",
-    "test": "node --test \"server/__tests__/*.test.js\"",
+    "test": "node --test \"server/__tests__/*.test.js\" \"src/lib/__tests__/*.test.js\"",
     "migrate": "node scripts/migrate-neon.mjs"
   },
   "engines": {
