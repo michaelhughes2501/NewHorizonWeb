@@ -53,6 +53,13 @@ export function createApi({ baseUrl, getToken, fetchImpl = (...a) => fetch(...a)
     unreadMessages: () => request('/messages/unread-count'),
 
     posts: () => request('/posts?limit=10'),
+    // The community feed (published stories), newest first. The server caps limit at 100.
+    feed: (limit = 50) => request(`/posts?limit=${Math.min(Math.max(Number(limit) || 50, 1), 100)}`),
+    post: (postId) => request(`/posts/${id(postId)}`),
+    createPost: ({ title, content, category }) =>
+      request('/posts', { method: 'POST', body: { title: title.trim(), content: content.trim(), category: category || 'Story' } }),
+    likePost: (postId) => request(`/posts/${id(postId)}/like`, { method: 'POST' }),
+    unlikePost: (postId) => request(`/posts/${id(postId)}/like`, { method: 'DELETE' }),
 
     notifications: () => request('/notifications'),
     readNotification: (nid) => request(`/notifications/${id(nid)}/read`, { method: 'POST' }),
