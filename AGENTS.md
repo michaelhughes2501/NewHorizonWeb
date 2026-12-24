@@ -19,6 +19,8 @@ Top-level `.jsx` files (`admin-dashboard.jsx`, `mobile-app.jsx`, `notification-s
 
 ## Commands (run inside `new-horizon-web/`)
 
+There is no root `package.json` or root lockfile and no npm workspace: the canonical lockfiles are `new-horizon-web/package-lock.json` (web, used by CI/Docker/Dependabot) and `mobile/package-lock.json`. Do not run `npm install` at the repo root; it only creates an empty stub lockfile, which `.gitignore` now blocks.
+
 ```bash
 cd new-horizon-web
 npm install
