@@ -11,3 +11,9 @@ dist/
 
 # VS Code / GitHub Copilot AI-rules file (Codacy directives, opt-in only)
 .github/instructions/codacy.instructions.md
+
+# No root package.json/workspace: canonical lockfiles are
+# new-horizon-web/package-lock.json and mobile/package-lock.json.
+# Anchored so nested lockfiles stay tracked; stops an accidental
+# `npm install` at the repo root from re-adding an empty stub lockfile.
+/package-lock.json
