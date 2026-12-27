@@ -5,12 +5,13 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
+import { resolveDirectUrl, DIRECT_URL_NAMES } from '../server/env.js'
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'neon', 'migrations')
 const dryRun = process.argv.includes('--dry-run')
-const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL
+const url = resolveDirectUrl(process.env)
 if (!url) {
-  console.error('Set DATABASE_URL_UNPOOLED (or DATABASE_URL) first.')
+  console.error(`Set one of ${DIRECT_URL_NAMES.join(', ')} first.`)
   process.exit(1)
 }
 
