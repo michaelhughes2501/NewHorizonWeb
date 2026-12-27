@@ -29,14 +29,14 @@ function call(handler) {
 test('missing settings answer every call with a 503', () => {
   const r = call(buildHandler({ DATABASE_URL: GOOD.DATABASE_URL }))
   assert.equal(r.status, 503)
-  assert.match(r.body.message, /missing settings: NEON_AUTH_BASE_URL, NEON_AUTH_JWKS_URL/)
+  assert.match(r.body.message, /missing settings: NEON_AUTH_BASE_URL or NHWEB_NEON_AUTH_BASE_URL/)
 })
 
 test('a malformed auth URL answers with a 503 instead of crashing', () => {
   assert.equal(settingsProblem(GOOD), null)
   const r = call(buildHandler({ ...GOOD, NEON_AUTH_JWKS_URL: 'not a url' }))
   assert.equal(r.status, 503)
-  assert.match(r.body.message, /invalid settings: NEON_AUTH_JWKS_URL/)
+  assert.match(r.body.message, /invalid settings: NEON_AUTH_JWKS_URL or NHWEB_NEON_AUTH_JWKS_URL/)
 })
 
 test('the live-update listener opens only while a stream is open', async () => {

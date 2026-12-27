@@ -12,9 +12,9 @@ import { createPool } from './db.js'
 import { createTokenVerifier } from './auth.js'
 import { createEventHub, listenForEvents } from './events.js'
 import { createAvatarStorage } from './storage.js'
+import { resolveDatabaseUrl, resolveDirectUrl, resolveAuthBaseUrl, resolveAuthJwksUrl, settingsProblem } from './env.js'
 
-const REQUIRED = ['DATABASE_URL', 'NEON_AUTH_BASE_URL', 'NEON_AUTH_JWKS_URL']
-const URL_SETTINGS = ['NEON_AUTH_BASE_URL', 'NEON_AUTH_JWKS_URL']
+export { settingsProblem }
 
 function unavailable(message) {
   return (_req, res) => {
@@ -22,21 +22,6 @@ function unavailable(message) {
     res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify({ message }))
   }
-}
-
-export function settingsProblem(env) {
-  const missing = REQUIRED.filter((k) => !env[k])
-  if (missing.length) return `Server is missing settings: ${missing.join(', ')}`
-  const invalid = URL_SETTINGS.filter((k) => {
-    try {
-      new URL(env[k])
-      return false
-    } catch {
-      return true
-    }
-  })
-  if (invalid.length) return `Server has invalid settings: ${invalid.join(', ')}`
-  return null
 }
 
 // Wraps the event hub so the LISTEN connection follows the open streams.
@@ -79,12 +64,12 @@ export function buildHandler(env, deps = {}) {
   if (problem) return unavailable(problem)
   const listen = deps.listenForEvents || listenForEvents
   const hub = createLazyHub({
-    start: (h) => listen(h, env.DATABASE_URL_UNPOOLED || env.DATABASE_URL),
+    start: (h) => listen(h, resolveDirectUrl(env)),
     idleMs: deps.idleMs,
   })
   return (deps.createApp || createApp)({
-    db: deps.db || createPool(env.DATABASE_URL),
-    verifyToken: deps.verifyToken || createTokenVerifier({ jwksUrl: env.NEON_AUTH_JWKS_URL, baseUrl: env.NEON_AUTH_BASE_URL }),
+    db: deps.db || createPool(resolveDatabaseUrl(env)),
+    verifyToken: deps.verifyToken || createTokenVerifier({ jwksUrl: resolveAuthJwksUrl(env), baseUrl: resolveAuthBaseUrl(env) }),
     hub,
     storage: deps.storage || createAvatarStorage(env),
   })
